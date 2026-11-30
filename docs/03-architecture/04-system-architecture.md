@@ -812,21 +812,21 @@ lint → typecheck → unit → integration (real MongoDB replica set) → build
 
 | ADR | Title | Status |
 | --- | --- | --- |
-| [ADR-0001](adr/ADR-0001-modular-monolith.md) | Modular monolith architecture | Proposed |
-| [ADR-0002](adr/ADR-0002-postgresql-primary-datastore.md) | PostgreSQL as primary datastore | **Superseded** |
-| [ADR-0003](adr/ADR-0003-typescript-stack.md) | TypeScript stack (Next.js + NestJS) | Proposed |
-| [ADR-0004](adr/ADR-0004-session-authentication.md) | Server-side session authentication | Proposed |
-| [ADR-0005](adr/ADR-0005-sslcommerz-sandbox-payments.md) | SSLCOMMERZ sandbox payment gateway | Proposed |
-| [ADR-0006](adr/ADR-0006-segment-seat-inventory.md) | Segment-based seat inventory | **Superseded** |
-| [ADR-0007](adr/ADR-0007-idempotency-strategy.md) | Idempotency and duplicate prevention | Proposed |
-| [ADR-0008](adr/ADR-0008-hold-expiry-jobs.md) | Hold expiry and scheduled jobs | Proposed |
-| [ADR-0009](adr/ADR-0009-transactional-outbox.md) | Transactional outbox for events | Proposed |
-| [ADR-0010](adr/ADR-0010-observability-error-handling.md) | Observability and error handling | Proposed |
-| [ADR-0011](adr/ADR-0011-rest-api-problem-details.md) | REST API with Problem Details | Proposed |
-| [ADR-0012](adr/ADR-0012-environments-secrets.md) | Environments, configuration, and secrets | Proposed |
-| [ADR-0013](adr/ADR-0013-mongodb-primary-datastore.md) | MongoDB as primary datastore | **Accepted** |
-| [ADR-0014](adr/ADR-0014-segment-lock-documents.md) | Segment-lock documents for seat inventory | Proposed |
-| [ADR-0015](adr/ADR-0015-holds-and-manual-refund.md) | Ten-minute holds and manual refund on expiry conflict | **Accepted** |
+| [ADR-0001](../adr/ADR-0001-modular-monolith.md) | Modular monolith architecture | Proposed |
+| [ADR-0002](../adr/ADR-0002-postgresql-primary-datastore.md) | PostgreSQL as primary datastore | **Superseded** |
+| [ADR-0003](../adr/ADR-0003-typescript-stack.md) | TypeScript stack (Next.js + NestJS) | Proposed |
+| [ADR-0004](../adr/ADR-0004-session-authentication.md) | Server-side session authentication | Proposed |
+| [ADR-0005](../adr/ADR-0005-sslcommerz-sandbox-payments.md) | SSLCOMMERZ sandbox payment gateway | Proposed |
+| [ADR-0006](../adr/ADR-0006-segment-seat-inventory.md) | Segment-based seat inventory | **Superseded** |
+| [ADR-0007](../adr/ADR-0007-idempotency-strategy.md) | Idempotency and duplicate prevention | Proposed |
+| [ADR-0008](../adr/ADR-0008-hold-expiry-jobs.md) | Hold expiry and scheduled jobs | Proposed |
+| [ADR-0009](../adr/ADR-0009-transactional-outbox.md) | Transactional outbox for events | Proposed |
+| [ADR-0010](../adr/ADR-0010-observability-error-handling.md) | Observability and error handling | Proposed |
+| [ADR-0011](../adr/ADR-0011-rest-api-problem-details.md) | REST API with Problem Details | Proposed |
+| [ADR-0012](../adr/ADR-0012-environments-secrets.md) | Environments, configuration, and secrets | Proposed |
+| [ADR-0013](../adr/ADR-0013-mongodb-primary-datastore.md) | MongoDB as primary datastore | **Accepted** |
+| [ADR-0014](../adr/ADR-0014-segment-lock-documents.md) | Segment-lock documents for seat inventory | Proposed |
+| [ADR-0015](../adr/ADR-0015-holds-and-manual-refund.md) | Ten-minute holds and manual refund on expiry conflict | **Accepted** |
 
 ---
 
