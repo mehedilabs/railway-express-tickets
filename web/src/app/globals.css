@@ -1,26 +1,133 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-brand-strong: var(--brand-strong);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #0e5a73;
+  --primary-foreground: #ffffff;
+  --brand-strong: #0a4557;
+  --secondary: #e6f1f4;
+  --secondary-foreground: #0a4557;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #e6f1f4;
+  --accent-foreground: #0a4557;
+  --destructive: #b91c1c;
+  --border: #cbd5e1;
+  --input: #64748b;
+  --ring: #0e5a73;
+  --chart-1: #0e5a73;
+  --chart-2: #3b8ea5;
+  --chart-3: #7cc7d8;
+  --chart-4: #a7d8c9;
+  --chart-5: #f2c879;
+  --radius: 0.625rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0f172a;
+  --sidebar-primary: #0e5a73;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6f1f4;
+  --sidebar-accent-foreground: #0a4557;
+  --sidebar-border: #cbd5e1;
+  --sidebar-ring: #0e5a73;
+}
+
+.dark {
+  --background: #07141b;
+  --foreground: #f1f5f9;
+  --card: #0f2430;
+  --card-foreground: #f1f5f9;
+  --popover: #0f2430;
+  --popover-foreground: #f1f5f9;
+  --primary: #8fd3e2;
+  --primary-foreground: #052a34;
+  --brand-strong: #6fb9c9;
+  --secondary: #12303c;
+  --secondary-foreground: #e6f1f4;
+  --muted: #102833;
+  --muted-foreground: #a8bec7;
+  --accent: #163847;
+  --accent-foreground: #e6f1f4;
+  --destructive: #fca5a5;
+  --border: #28434e;
+  --input: #3a5966;
+  --ring: #8fd3e2;
+  --chart-1: #8fd3e2;
+  --chart-2: #7cc7d8;
+  --chart-3: #a7d8c9;
+  --chart-4: #f2c879;
+  --chart-5: #f5a3a3;
+  --sidebar: #0f2430;
+  --sidebar-foreground: #f1f5f9;
+  --sidebar-primary: #8fd3e2;
+  --sidebar-primary-foreground: #052a34;
+  --sidebar-accent: #163847;
+  --sidebar-accent-foreground: #e6f1f4;
+  --sidebar-border: #28434e;
+  --sidebar-ring: #8fd3e2;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
 }

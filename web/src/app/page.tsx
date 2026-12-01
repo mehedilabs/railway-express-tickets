@@ -1,3 +1,13 @@
+import { HeroSection } from "@/components/home/hero-section";
+import { SiteNavbar } from "@/components/layout/site-navbar";
+
 export default function Home() {
-  return <h1>Welcome to Railway Express Tickets </h1>;
+  return (
+    <>
+      <SiteNavbar />
+      <main className="flex-1">
+        <HeroSection />
+      </main>
+    </>
+  );
 }
