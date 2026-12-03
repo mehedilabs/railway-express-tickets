@@ -1,14 +1,19 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 
+import { AuthCard } from "@/components/auth/auth-card";
+import { AuthErrorAlert } from "@/components/auth/auth-error-alert";
 import { FormField, fieldDescribedBy } from "@/components/auth/form-field";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { PasswordInput } from "@/components/auth/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { authClient } from "@/lib/auth-client";
+import { getAuthErrorMessage } from "@/lib/auth-errors";
 import {
   MIN_PASSWORD_LENGTH,
   validateEmail,
@@ -66,17 +71,24 @@ function validateSignup(values: SignupValues): SignupErrors {
 }
 
 export function SignupForm() {
+  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<SignupValues>(initialValues);
   const [errors, setErrors] = useState<SignupErrors>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   function updateField(field: keyof SignupValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (isSubmitting) {
+      return;
+    }
 
     const nextErrors = validateSignup(values);
     setErrors(nextErrors);
@@ -86,31 +98,42 @@ export function SignupForm() {
       formRef.current
         ?.querySelector<HTMLInputElement>(`[name="${firstInvalidField}"]`)
         ?.focus();
+      return;
     }
+
+    setIsSubmitting(true);
+    setServerError(null);
+
+    const { error } = await authClient.signUp.email({
+      name: values.name.trim(),
+      email: values.email.trim(),
+      password: values.password,
+    });
+
+    if (error) {
+      setServerError(
+        getAuthErrorMessage(
+          error,
+          "We couldn't create your account. Please try again.",
+        ),
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    router.push("/");
+    router.refresh();
   }
 
   return (
-    <section
-      aria-labelledby="signup-heading"
-      className="rounded-3xl border border-border bg-card p-6 shadow-xl shadow-primary/5 sm:p-8"
+    <AuthCard
+      badge="Passenger account"
+      title="Create your account"
+      description="Sign up to book train tickets and manage your journeys."
+      headingId="signup-heading"
     >
-      <span className="inline-flex items-center rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground">
-        Passenger account
-      </span>
-
-      <h1
-        id="signup-heading"
-        className="mt-4 text-3xl font-bold tracking-tight text-foreground"
-      >
-        Create your account
-      </h1>
-
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Sign up to book train tickets and manage your journeys.
-      </p>
-
       <div className="mt-6">
-        <GoogleAuthButton />
+        <GoogleAuthButton disabled={isSubmitting} />
       </div>
 
       <div className="my-6 flex items-center gap-3">
@@ -121,11 +144,14 @@ export function SignupForm() {
         <span className="h-px flex-1 bg-border" aria-hidden="true" />
       </div>
 
+      <AuthErrorAlert message={serverError} />
+
       <form
         ref={formRef}
         noValidate
+        aria-busy={isSubmitting}
         onSubmit={handleSubmit}
-        className="space-y-4"
+        className="mt-4 space-y-4"
       >
         <FormField id="signup-name" label="Full name" error={errors.name}>
           <Input
@@ -135,6 +161,7 @@ export function SignupForm() {
             autoComplete="name"
             placeholder="Your full name"
             value={values.name}
+            disabled={isSubmitting}
             onChange={(event) => updateField("name", event.target.value)}
             aria-invalid={Boolean(errors.name) || undefined}
             aria-describedby={fieldDescribedBy("signup-name", errors.name)}
@@ -151,6 +178,7 @@ export function SignupForm() {
             autoComplete="email"
             placeholder="you@example.com"
             value={values.email}
+            disabled={isSubmitting}
             onChange={(event) => updateField("email", event.target.value)}
             aria-invalid={Boolean(errors.email) || undefined}
             aria-describedby={fieldDescribedBy("signup-email", errors.email)}
@@ -171,6 +199,7 @@ export function SignupForm() {
             onChange={(value) => updateField("password", value)}
             autoComplete="new-password"
             placeholder="Create a password"
+            disabled={isSubmitting}
             invalid={Boolean(errors.password)}
             describedBy={fieldDescribedBy(
               "signup-password",
@@ -192,6 +221,7 @@ export function SignupForm() {
             onChange={(value) => updateField("confirmPassword", value)}
             autoComplete="new-password"
             placeholder="Repeat your password"
+            disabled={isSubmitting}
             invalid={Boolean(errors.confirmPassword)}
             describedBy={fieldDescribedBy(
               "signup-confirm-password",
@@ -202,10 +232,20 @@ export function SignupForm() {
 
         <Button
           type="submit"
+          disabled={isSubmitting}
           className="h-11 w-full gap-2 rounded-xl text-sm font-semibold hover:bg-brand-strong focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
         >
-          Create account
-          <ArrowRight className="size-4" aria-hidden="true" />
+          {isSubmitting ? (
+            <>
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              Creating account…
+            </>
+          ) : (
+            <>
+              Create account
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </>
+          )}
         </Button>
       </form>
 
@@ -218,6 +258,6 @@ export function SignupForm() {
           Sign in
         </Link>
       </p>
-    </section>
+    </AuthCard>
   );
 }

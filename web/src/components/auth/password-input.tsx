@@ -12,6 +12,7 @@ type PasswordInputProps = {
   onChange: (value: string) => void;
   autoComplete: "current-password" | "new-password";
   placeholder?: string;
+  disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
 };
@@ -23,6 +24,7 @@ export function PasswordInput({
   onChange,
   autoComplete,
   placeholder,
+  disabled,
   invalid,
   describedBy,
 }: PasswordInputProps) {
@@ -36,6 +38,7 @@ export function PasswordInput({
         type={isVisible ? "text" : "password"}
         autoComplete={autoComplete}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-invalid={invalid || undefined}
@@ -44,9 +47,10 @@ export function PasswordInput({
       />
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setIsVisible((visible) => !visible)}
         aria-label={isVisible ? "Hide password" : "Show password"}
-        className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+        className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
       >
         {isVisible ? (
           <EyeOff className="size-4" aria-hidden="true" />
