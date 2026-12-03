@@ -11,9 +11,10 @@ import {
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { SignOutAlertDialog } from "@/components/layout/sign-out-alert-dialog";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
@@ -38,13 +39,12 @@ function getDisplayName(name: string) {
 
 export function SiteNavbar() {
   const pathname = usePathname();
-  const router = useRouter();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isSignOutDialogOpen, setIsSignOutDialogOpen] = useState(false);
   const { data: session, isPending } = authClient.useSession();
   const isMenuOpen = openPath === pathname;
 
@@ -84,24 +84,6 @@ export function SiteNavbar() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isUserMenuOpen]);
-
-  async function handleSignOut() {
-    if (isSigningOut) {
-      return;
-    }
-
-    setIsSigningOut(true);
-    setIsUserMenuOpen(false);
-    setOpenPath(null);
-
-    try {
-      await authClient.signOut();
-      router.push("/");
-      router.refresh();
-    } finally {
-      setIsSigningOut(false);
-    }
-  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -264,15 +246,18 @@ export function SiteNavbar() {
                       <button
                         type="button"
                         role="menuitem"
-                        onClick={handleSignOut}
-                        disabled={isSigningOut}
-                        className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          setOpenPath(null);
+                          setIsSignOutDialogOpen(true);
+                        }}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive focus-visible:outline-none"
                       >
                         <LogOut
                           className="size-4 text-muted-foreground"
                           aria-hidden="true"
                         />
-                        {isSigningOut ? "Signing out…" : "Sign out"}
+                        Sign out
                       </button>
                     </motion.div>
                   ) : null}
@@ -444,12 +429,14 @@ export function SiteNavbar() {
 
                         <button
                           type="button"
-                          onClick={handleSignOut}
-                          disabled={isSigningOut}
-                          className="flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-destructive transition-colors hover:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+                          onClick={() => {
+                            closeMenu();
+                            setIsSignOutDialogOpen(true);
+                          }}
+                          className="flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-destructive transition-colors hover:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                         >
                           <LogOut className="size-4" aria-hidden="true" />
-                          {isSigningOut ? "Signing out…" : "Sign out"}
+                          Sign out
                         </button>
                       </>
                     ) : (
@@ -477,6 +464,11 @@ export function SiteNavbar() {
           ) : null}
         </AnimatePresence>
       </header>
+
+      <SignOutAlertDialog
+        open={isSignOutDialogOpen}
+        onOpenChange={setIsSignOutDialogOpen}
+      />
     </MotionConfig>
   );
 }

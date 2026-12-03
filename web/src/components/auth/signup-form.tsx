@@ -1,19 +1,26 @@
 "use client";
 
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, ImagePlus, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-import { AuthCard } from "@/components/auth/auth-card";
-import { AuthErrorAlert } from "@/components/auth/auth-error-alert";
+import { AuthCard, AuthErrorAlert } from "@/components/auth/auth-card";
 import { FormField, fieldDescribedBy } from "@/components/auth/form-field";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { PasswordInput } from "@/components/auth/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { UserAvatar } from "@/components/profile/user-avatar";
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage } from "@/lib/auth-errors";
+import { AVATAR_ACCEPT, MAX_AVATAR_MEGABYTES, validateAvatarFile } from "@/lib/avatar-rules";
 import {
   MIN_PASSWORD_LENGTH,
   validateEmail,
@@ -40,6 +47,27 @@ const initialValues: SignupValues = {
 
 const inputClassName =
   "h-11 rounded-xl border-border bg-background/60 px-3 text-base focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 md:text-base";
+
+async function uploadSignupPhoto(file: File) {
+  const formData = new FormData();
+  formData.set("file", file);
+
+  const response = await fetch("/api/signup/avatar", {
+    method: "POST",
+    body: formData,
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | { image?: string; error?: string }
+    | null;
+
+  if (!response.ok || !payload?.image) {
+    throw new Error(
+      payload?.error ?? "We couldn't upload your photo. Please try again.",
+    );
+  }
+
+  return payload.image;
+}
 
 function validateSignup(values: SignupValues): SignupErrors {
   const errors: SignupErrors = {};
@@ -77,8 +105,26 @@ export function SignupForm() {
   const [errors, setErrors] = useState<SignupErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const isBusy = isSubmitting || isGoogleLoading;
+
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [uploadedPhotoImage, setUploadedPhotoImage] = useState<string | null>(
+    null,
+  );
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!photoPreview) {
+      return;
+    }
+
+    return () => URL.revokeObjectURL(photoPreview);
+  }, [photoPreview]);
 
   function updateField(field: keyof SignupValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -114,6 +160,40 @@ export function SignupForm() {
     }
   }
 
+  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (!file) {
+      return;
+    }
+
+    const validation = validateAvatarFile(file);
+
+    if (!validation.valid) {
+      setPhotoError(validation.error);
+      setPhotoFile(null);
+      setPhotoPreview(null);
+      return;
+    }
+
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+    setPhotoError(null);
+    setUploadedPhotoImage(null);
+  }
+
+  function handleRemovePhoto() {
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setPhotoError(null);
+    setUploadedPhotoImage(null);
+
+    if (photoInputRef.current) {
+      photoInputRef.current.value = "";
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -134,11 +214,35 @@ export function SignupForm() {
 
     setIsSubmitting(true);
     setServerError(null);
+    setPhotoError(null);
+
+    let image: string | undefined;
+
+    if (photoFile) {
+      setIsUploadingPhoto(true);
+
+      try {
+        image = uploadedPhotoImage ?? (await uploadSignupPhoto(photoFile));
+        setUploadedPhotoImage(image);
+      } catch (uploadError) {
+        setPhotoError(
+          uploadError instanceof Error
+            ? uploadError.message
+            : "We couldn't upload your photo. Please try again.",
+        );
+        setIsUploadingPhoto(false);
+        setIsSubmitting(false);
+        return;
+      } finally {
+        setIsUploadingPhoto(false);
+      }
+    }
 
     const { error } = await authClient.signUp.email({
       name: values.name.trim(),
       email: values.email.trim(),
       password: values.password,
+      ...(image ? { image } : {}),
     });
 
     if (error) {
@@ -265,12 +369,97 @@ export function SignupForm() {
           />
         </FormField>
 
+        <div className="rounded-xl border border-border bg-background/40 p-4">
+          <div className="flex items-center gap-4">
+            <UserAvatar
+              name={values.name.trim() || "New passenger"}
+              image={photoPreview}
+              className="size-16 text-base"
+            />
+
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                Profile photo{" "}
+                <span className="font-normal text-muted-foreground">
+                  (optional)
+                </span>
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                JPEG, PNG, or WebP. Maximum {MAX_AVATAR_MEGABYTES} MB.
+              </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  ref={photoInputRef}
+                  id="signup-photo"
+                  type="file"
+                  accept={AVATAR_ACCEPT}
+                  disabled={isBusy}
+                  onChange={handlePhotoChange}
+                  className="sr-only"
+                />
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="h-10 gap-2 rounded-xl border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted focus-visible:ring-ring/70"
+                >
+                  {isUploadingPhoto ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ImagePlus className="size-4" aria-hidden="true" />
+                  )}
+                  {isUploadingPhoto
+                    ? "Uploading photo..."
+                    : photoFile
+                      ? "Change photo"
+                      : "Choose photo"}
+                </Button>
+
+                {photoFile ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={handleRemovePhoto}
+                    className="h-10 rounded-xl px-4 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                    Remove
+                  </Button>
+                ) : null}
+              </div>
+
+              {photoFile ? (
+                <p className="mt-2 truncate text-xs text-muted-foreground">
+                  {photoFile.name}
+                </p>
+              ) : null}
+
+              {photoError ? (
+                <p role="alert" className="mt-2 text-sm text-destructive">
+                  {photoError}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
         <Button
           type="submit"
           disabled={isBusy}
           className="h-11 w-full gap-2 rounded-xl text-sm font-semibold hover:bg-brand-strong focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
         >
-          {isSubmitting ? (
+          {isUploadingPhoto ? (
+            <>
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              Uploading photo…
+            </>
+          ) : isSubmitting ? (
             <>
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               Creating account…

@@ -5,8 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 
-import { AuthCard } from "@/components/auth/auth-card";
-import { AuthErrorAlert } from "@/components/auth/auth-error-alert";
+import { AuthCard, AuthErrorAlert } from "@/components/auth/auth-card";
 import { FormField, fieldDescribedBy } from "@/components/auth/form-field";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { PasswordInput } from "@/components/auth/password-input";
