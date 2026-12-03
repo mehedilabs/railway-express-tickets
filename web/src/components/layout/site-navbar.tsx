@@ -1,11 +1,13 @@
 "use client";
 
-import { Menu, TrainFront, X } from "lucide-react";
+import { ChevronDown, LogOut, Menu, TrainFront, UserRound, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
+import { UserAvatar } from "@/components/profile/user-avatar";
+import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 const navigation = [
@@ -22,16 +24,74 @@ function isCurrentPath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function getDisplayName(name: string) {
+  return name.trim().split(/\s+/)[0] || "Account";
+}
+
 export function SiteNavbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const userMenuButtonRef = useRef<HTMLButtonElement>(null);
   const [openPath, setOpenPath] = useState<string | null>(null);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const { data: session, isPending } = authClient.useSession();
   const isMenuOpen = openPath === pathname;
 
   function closeMenu({ restoreFocus = false } = {}) {
     setOpenPath(null);
     if (restoreFocus) {
       menuButtonRef.current?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!isUserMenuOpen) {
+      return;
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !userMenuRef.current?.contains(event.target)
+      ) {
+        setIsUserMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsUserMenuOpen(false);
+        userMenuButtonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isUserMenuOpen]);
+
+  async function handleSignOut() {
+    if (isSigningOut) {
+      return;
+    }
+
+    setIsSigningOut(true);
+    setIsUserMenuOpen(false);
+    setOpenPath(null);
+
+    try {
+      await authClient.signOut();
+      router.push("/");
+      router.refresh();
+    } finally {
+      setIsSigningOut(false);
     }
   }
 
@@ -107,14 +167,104 @@ export function SiteNavbar() {
             })}
           </nav>
 
-          {/* Desktop Sign In */}
+          {/* Desktop Account */}
           <div className="hidden md:block">
-            <Link
-              href="/login"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-6 text-sm font-bold text-primary-foreground shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-strong hover:shadow-md hover:shadow-primary/25 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none active:scale-95"
-            >
-              Sign In
-            </Link>
+            {isPending ? (
+              <div
+                aria-hidden="true"
+                className="h-11 w-32 animate-pulse rounded-xl bg-muted"
+              />
+            ) : session ? (
+              <div ref={userMenuRef} className="relative">
+                <button
+                  ref={userMenuButtonRef}
+                  type="button"
+                  id="user-menu-button"
+                  aria-haspopup="menu"
+                  aria-expanded={isUserMenuOpen}
+                  aria-controls="user-menu"
+                  onClick={() => setIsUserMenuOpen((open) => !open)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-2.5 pr-3 text-sm font-semibold text-foreground shadow-sm transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                >
+                  <UserAvatar
+                    name={session.user.name}
+                    image={session.user.image}
+                    className="size-8 text-xs"
+                  />
+                  <span className="max-w-28 truncate">
+                    {getDisplayName(session.user.name)}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      "size-4 text-muted-foreground transition-transform duration-200",
+                      isUserMenuOpen && "rotate-180",
+                    )}
+                  />
+                </button>
+
+                <AnimatePresence>
+                  {isUserMenuOpen ? (
+                    <motion.div
+                      key="user-menu"
+                      id="user-menu"
+                      role="menu"
+                      aria-label="Account menu"
+                      initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute top-full right-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-xl shadow-primary/5"
+                    >
+                      <div className="px-3 py-2">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {session.user.name}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {session.user.email}
+                        </p>
+                      </div>
+
+                      <div className="my-1 h-px bg-border" aria-hidden="true" />
+
+                      <Link
+                        href="/profile"
+                        role="menuitem"
+                        onClick={() => setIsUserMenuOpen(false)}
+                        className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                      >
+                        <UserRound
+                          className="size-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        Your profile
+                      </Link>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleSignOut}
+                        disabled={isSigningOut}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+                      >
+                        <LogOut
+                          className="size-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        {isSigningOut ? "Signing out…" : "Sign out"}
+                      </button>
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-6 text-sm font-bold text-primary-foreground shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-strong hover:shadow-md hover:shadow-primary/25 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none active:scale-95"
+              >
+                Sign In
+              </Link>
+            )}
           </div>
 
           {/* Mobile Menu Button */}
@@ -222,15 +372,71 @@ export function SiteNavbar() {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.15 }}
-                    className="mt-2 pt-4 border-t border-border/50"
+                    className="mt-2 space-y-1.5 border-t border-border/50 pt-4"
                   >
-                    <Link
-                      href="/login"
-                      onClick={() => closeMenu()}
-                      className="flex min-h-[3rem] items-center justify-center rounded-xl bg-primary px-5 text-base font-bold text-primary-foreground shadow-sm transition-all duration-200 hover:bg-brand-strong active:scale-[0.98] focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
-                    >
-                      Sign In
-                    </Link>
+                    {isPending ? (
+                      <div
+                        aria-hidden="true"
+                        className="h-16 animate-pulse rounded-xl bg-muted"
+                      />
+                    ) : session ? (
+                      <>
+                        <div className="flex items-center gap-3 rounded-xl bg-muted/60 p-3">
+                          <UserAvatar
+                            name={session.user.name}
+                            image={session.user.image}
+                            className="size-10 text-sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              {session.user.name}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {session.user.email}
+                            </p>
+                          </div>
+                        </div>
+
+                        <Link
+                          href="/profile"
+                          onClick={() => closeMenu()}
+                          className="flex min-h-[3rem] items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                        >
+                          <UserRound
+                            className="size-4"
+                            aria-hidden="true"
+                          />
+                          Your profile
+                        </Link>
+
+                        <button
+                          type="button"
+                          onClick={handleSignOut}
+                          disabled={isSigningOut}
+                          className="flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-destructive transition-colors hover:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+                        >
+                          <LogOut className="size-4" aria-hidden="true" />
+                          {isSigningOut ? "Signing out…" : "Sign out"}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <Link
+                          href="/login"
+                          onClick={() => closeMenu()}
+                          className="flex min-h-[3rem] items-center justify-center rounded-xl bg-primary px-5 text-base font-bold text-primary-foreground shadow-sm transition-all duration-200 hover:bg-brand-strong active:scale-[0.98] focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                        >
+                          Sign In
+                        </Link>
+                        <Link
+                          href="/signup"
+                          onClick={() => closeMenu()}
+                          className="flex min-h-[3rem] items-center justify-center rounded-xl border border-border bg-card px-5 text-base font-semibold text-foreground transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                        >
+                          Create account
+                        </Link>
+                      </>
+                    )}
                   </motion.div>
                 </div>
               </motion.nav>
