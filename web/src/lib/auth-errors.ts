@@ -16,6 +16,8 @@ const errorMessages: Record<string, string> = {
   PASSWORD_TOO_SHORT: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
   PASSWORD_TOO_LONG: "Password is too long.",
   INVALID_NAME: "Enter your full name.",
+  PROVIDER_NOT_FOUND:
+    "Google sign-in isn't configured yet. Please continue with email and password.",
 };
 
 export function getAuthErrorMessage(

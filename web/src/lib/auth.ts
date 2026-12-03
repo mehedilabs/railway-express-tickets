@@ -15,6 +15,8 @@ function requireEnv(name: string) {
 
 const mongoUri = requireEnv("MONGODB_URI");
 const databaseName = requireEnv("MONGODB_DB_NAME");
+const googleClientId = process.env.GOOGLE_CLIENT_ID;
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
 const globalForMongo = globalThis as typeof globalThis & {
   mongoClient?: MongoClient;
@@ -40,6 +42,15 @@ export const auth = betterAuth({
     requireEmailVerification: false,
     autoSignIn: true,
   },
+  socialProviders:
+    googleClientId && googleClientSecret
+      ? {
+          google: {
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+          },
+        }
+      : undefined,
   user: {
     additionalFields: {
       role: {

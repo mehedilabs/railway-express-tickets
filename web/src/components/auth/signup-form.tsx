@@ -77,16 +77,47 @@ export function SignupForm() {
   const [errors, setErrors] = useState<SignupErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const isBusy = isSubmitting || isGoogleLoading;
 
   function updateField(field: keyof SignupValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
   }
 
+  async function handleGoogleSignIn() {
+    if (isBusy) {
+      return;
+    }
+
+    setIsGoogleLoading(true);
+    setServerError(null);
+
+    try {
+      const { error } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "/",
+      });
+
+      if (error) {
+        setServerError(
+          getAuthErrorMessage(
+            error,
+            "We couldn't connect to Google. Please try again.",
+          ),
+        );
+        setIsGoogleLoading(false);
+      }
+    } catch {
+      setServerError("We couldn't connect to Google. Please try again.");
+      setIsGoogleLoading(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (isSubmitting) {
+    if (isBusy) {
       return;
     }
 
@@ -133,7 +164,11 @@ export function SignupForm() {
       headingId="signup-heading"
     >
       <div className="mt-6">
-        <GoogleAuthButton disabled={isSubmitting} />
+        <GoogleAuthButton
+          disabled={isBusy}
+          isLoading={isGoogleLoading}
+          onClick={handleGoogleSignIn}
+        />
       </div>
 
       <div className="my-6 flex items-center gap-3">
@@ -149,7 +184,7 @@ export function SignupForm() {
       <form
         ref={formRef}
         noValidate
-        aria-busy={isSubmitting}
+        aria-busy={isBusy}
         onSubmit={handleSubmit}
         className="mt-4 space-y-4"
       >
@@ -161,7 +196,7 @@ export function SignupForm() {
             autoComplete="name"
             placeholder="Your full name"
             value={values.name}
-            disabled={isSubmitting}
+            disabled={isBusy}
             onChange={(event) => updateField("name", event.target.value)}
             aria-invalid={Boolean(errors.name) || undefined}
             aria-describedby={fieldDescribedBy("signup-name", errors.name)}
@@ -178,7 +213,7 @@ export function SignupForm() {
             autoComplete="email"
             placeholder="you@example.com"
             value={values.email}
-            disabled={isSubmitting}
+            disabled={isBusy}
             onChange={(event) => updateField("email", event.target.value)}
             aria-invalid={Boolean(errors.email) || undefined}
             aria-describedby={fieldDescribedBy("signup-email", errors.email)}
@@ -199,7 +234,7 @@ export function SignupForm() {
             onChange={(value) => updateField("password", value)}
             autoComplete="new-password"
             placeholder="Create a password"
-            disabled={isSubmitting}
+            disabled={isBusy}
             invalid={Boolean(errors.password)}
             describedBy={fieldDescribedBy(
               "signup-password",
@@ -221,7 +256,7 @@ export function SignupForm() {
             onChange={(value) => updateField("confirmPassword", value)}
             autoComplete="new-password"
             placeholder="Repeat your password"
-            disabled={isSubmitting}
+            disabled={isBusy}
             invalid={Boolean(errors.confirmPassword)}
             describedBy={fieldDescribedBy(
               "signup-confirm-password",
@@ -232,7 +267,7 @@ export function SignupForm() {
 
         <Button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isBusy}
           className="h-11 w-full gap-2 rounded-xl text-sm font-semibold hover:bg-brand-strong focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
         >
           {isSubmitting ? (
