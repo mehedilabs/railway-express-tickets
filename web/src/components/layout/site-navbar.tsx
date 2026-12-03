@@ -1,6 +1,14 @@
 "use client";
 
-import { ChevronDown, LogOut, Menu, TrainFront, UserRound, X } from "lucide-react";
+import {
+  ChevronDown,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  TrainFront,
+  UserRound,
+  X,
+} from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -228,6 +236,19 @@ export function SiteNavbar() {
                       <div className="my-1 h-px bg-border" aria-hidden="true" />
 
                       <Link
+                        href="/dashboard"
+                        role="menuitem"
+                        onClick={() => setIsUserMenuOpen(false)}
+                        className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                      >
+                        <LayoutDashboard
+                          className="size-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        Dashboard
+                      </Link>
+
+                      <Link
                         href="/profile"
                         role="menuitem"
                         onClick={() => setIsUserMenuOpen(false)}
@@ -396,6 +417,18 @@ export function SiteNavbar() {
                             </p>
                           </div>
                         </div>
+
+                        <Link
+                          href="/dashboard"
+                          onClick={() => closeMenu()}
+                          className="flex min-h-[3rem] items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                        >
+                          <LayoutDashboard
+                            className="size-4"
+                            aria-hidden="true"
+                          />
+                          Dashboard
+                        </Link>
 
                         <Link
                           href="/profile"
