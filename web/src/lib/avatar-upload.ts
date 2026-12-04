@@ -72,6 +72,30 @@ export async function uploadAvatarFromRequest(
     }
 
     if (error instanceof AvatarStorageError) {
+      if (error.reason === "timeout") {
+        return {
+          ok: false,
+          status: 504,
+          error: "Photo upload timed out. Please try again.",
+        };
+      }
+
+      if (error.reason === "network") {
+        return {
+          ok: false,
+          status: 502,
+          error: "We couldn't reach the photo upload service. Please try again.",
+        };
+      }
+
+      if (error.reason === "provider_rejected") {
+        return {
+          ok: false,
+          status: 502,
+          error: "The photo upload service rejected the upload. Please try again later.",
+        };
+      }
+
       return {
         ok: false,
         status: 502,

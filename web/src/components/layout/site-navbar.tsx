@@ -231,7 +231,7 @@ export function SiteNavbar() {
                       </Link>
 
                       <Link
-                        href="/profile"
+                        href="/dashboard/profile"
                         role="menuitem"
                         onClick={() => setIsUserMenuOpen(false)}
                         className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
@@ -416,7 +416,7 @@ export function SiteNavbar() {
                         </Link>
 
                         <Link
-                          href="/profile"
+                          href="/dashboard/profile"
                           onClick={() => closeMenu()}
                           className="flex min-h-[3rem] items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                         >

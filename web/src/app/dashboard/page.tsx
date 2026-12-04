@@ -5,6 +5,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { DashboardFallback } from "@/components/dashboard/dashboard-fallback";
+import { getRoleLabel } from "@/components/dashboard/dashboard-role";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import { Button } from "@/components/ui/button";
@@ -13,12 +15,6 @@ import { auth } from "@/lib/auth";
 export const metadata: Metadata = {
   title: "Dashboard | Railway Express",
   description: "Manage your Railway Express account and bookings.",
-};
-
-const roleLabels: Record<string, string> = {
-  PASSENGER: "Passenger",
-  OPERATOR: "Operator",
-  ADMIN: "Administrator",
 };
 
 function formatMemberSince(value: Date | string | null | undefined) {
@@ -55,7 +51,7 @@ async function DashboardContent() {
 
   const { user } = session;
   const firstName = user.name.trim().split(/\s+/)[0] || "traveller";
-  const roleLabel = roleLabels[user.role ?? ""] ?? "Passenger";
+  const roleLabel = getRoleLabel(user.role);
   const memberSinceLabel = formatMemberSince(user.createdAt);
 
   const dashboardUser = {
@@ -66,7 +62,7 @@ async function DashboardContent() {
   };
 
   return (
-    <DashboardShell user={dashboardUser}>
+    <DashboardShell user={dashboardUser} title="Dashboard Overview">
       <div className="flex flex-col gap-6">
         <section
           aria-labelledby="dashboard-heading"
@@ -124,7 +120,7 @@ async function DashboardContent() {
 
             <div className="mt-7 flex flex-wrap gap-3">
               <Button
-                render={<Link href="/profile" />}
+                render={<Link href="/dashboard/profile" />}
                 nativeButton={false}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-strong hover:shadow-md hover:shadow-primary/25 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none active:scale-95"
               >
@@ -160,7 +156,7 @@ async function DashboardContent() {
             <ul className="mt-5 space-y-1">
               <li>
                 <Link
-                  href="/profile"
+                  href="/dashboard/profile"
                   className="group flex items-start gap-3 rounded-xl p-3 transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                 >
                   <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
@@ -258,41 +254,5 @@ async function DashboardContent() {
         </section>
       </div>
     </DashboardShell>
-  );
-}
-
-function DashboardFallback() {
-  return (
-    <div className="min-h-svh bg-background" aria-busy="true">
-      <div className="hidden md:block">
-        <aside className="fixed inset-y-0 left-0 z-10 flex w-64 flex-col border-r border-border bg-sidebar p-4">
-          <div className="h-12 w-full animate-pulse rounded-lg bg-muted" />
-          <div className="mt-6 space-y-2">
-            <div className="h-10 animate-pulse rounded-lg bg-muted" />
-            <div className="h-10 animate-pulse rounded-lg bg-muted" />
-          </div>
-        </aside>
-
-        <div className="md:pl-64">
-          <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-card px-4 backdrop-blur-xl sm:px-6">
-            <div className="h-8 w-8 animate-pulse rounded-lg bg-muted" />
-            <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-          </header>
-
-          <div className="flex min-h-[60vh] flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-            <div className="h-40 animate-pulse rounded-3xl border border-border bg-card" />
-            <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
-              <div className="h-56 animate-pulse rounded-3xl border border-border bg-card" />
-              <div className="h-56 animate-pulse rounded-3xl border border-border bg-card" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-6 lg:p-8 md:hidden">
-        <div className="h-10 w-36 animate-pulse rounded-lg bg-muted" />
-        <div className="mt-6 h-40 animate-pulse rounded-3xl border border-border bg-card" />
-      </div>
-    </div>
   );
 }
