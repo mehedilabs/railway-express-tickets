@@ -5,7 +5,7 @@ import { AdminUsersClient } from "@/components/admin/admin-users-client";
 import { DashboardFallback } from "@/components/dashboard/dashboard-fallback";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requireAdminSession } from "@/lib/admin";
-import { listAdminUsers } from "@/lib/admin-users";
+import { fetchAdminUsers } from "@/lib/admin-users-server";
 import type { AdminUser } from "@/lib/admin-types";
 
 export const metadata: Metadata = {
@@ -29,7 +29,7 @@ async function AdminUsersContent() {
   let loadError: string | null = null;
 
   try {
-    const result = await listAdminUsers("");
+    const result = await fetchAdminUsers("");
     users = result.users;
     truncated = result.truncated;
   } catch {

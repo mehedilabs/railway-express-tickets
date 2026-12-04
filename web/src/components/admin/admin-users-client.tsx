@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { adminApiFetch } from "@/lib/admin-api-client";
 import type { AdminUser } from "@/lib/admin-types";
 import {
   getUserRoleLabel,
@@ -88,7 +89,9 @@ function isAdminUser(value: unknown): value is AdminUser {
 
 function readErrorMessage(value: unknown, fallback: string) {
   if (value && typeof value === "object") {
-    const message = (value as { error?: unknown }).error;
+    const record = value as { detail?: unknown; error?: unknown };
+    const message =
+      typeof record.detail === "string" ? record.detail : record.error;
 
     if (typeof message === "string" && message.trim()) {
       return message;
@@ -184,11 +187,10 @@ export function AdminUsersClient({
       setLoadError(null);
 
       try {
-        const response = await fetch(
-          `/api/admin/users?query=${encodeURIComponent(query.trim())}`,
+        const response = await adminApiFetch(
+          `/api/v1/admin/users?query=${encodeURIComponent(query.trim())}`,
           {
             headers: { Accept: "application/json" },
-            cache: "no-store",
             signal: controller.signal,
           },
         );
@@ -271,14 +273,17 @@ export function AdminUsersClient({
     setUpdateError(null);
 
     try {
-      const response = await fetch(`/api/admin/users/${target.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
+      const response = await adminApiFetch(
+        `/api/v1/admin/users/${target.id}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ role }),
         },
-        body: JSON.stringify({ role }),
-      });
+      );
       const payload: unknown = await response.json().catch(() => null);
 
       if (!response.ok) {

@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { nextCookies } from "better-auth/next-js";
+import { jwt } from "better-auth/plugins";
 
 import { getDb } from "@/lib/mongodb";
 
@@ -16,10 +17,11 @@ function requireEnv(name: string) {
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
 export const auth = betterAuth({
   appName: "Railway Express",
-  baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
+  baseURL,
   secret: requireEnv("BETTER_AUTH_SECRET"),
   database: mongodbAdapter(getDb()),
   session: {
@@ -50,5 +52,14 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [nextCookies()],
+  plugins: [
+    jwt({
+      jwt: {
+        issuer: baseURL,
+        audience: baseURL,
+        definePayload: ({ user }) => ({ role: user.role }),
+      },
+    }),
+    nextCookies(),
+  ],
 });
