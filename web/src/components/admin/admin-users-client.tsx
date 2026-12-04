@@ -4,9 +4,13 @@ import {
   AlertTriangle,
   Loader2,
   Search,
+  ShieldCheck,
+  TrainFront,
   UserCog,
+  UserRound,
   Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -65,9 +69,7 @@ function formatJoined(value: string | null) {
 
   const date = new Date(value);
 
-  return Number.isNaN(date.getTime())
-    ? "Unknown"
-    : dateFormatter.format(date);
+  return Number.isNaN(date.getTime()) ? "Unknown" : dateFormatter.format(date);
 }
 
 function isAdminUser(value: unknown): value is AdminUser {
@@ -105,17 +107,64 @@ function RoleBadge({ role }: { role: UserRole }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase",
-        role === "ADMIN" &&
-          "border-primary/20 bg-primary/10 text-primary",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase",
+        role === "ADMIN" && "border-primary/25 bg-primary/10 text-primary",
         role === "OPERATOR" &&
-          "border-border bg-accent text-accent-foreground",
-        role === "PASSENGER" &&
-          "border-border bg-muted text-muted-foreground",
+          "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+        role === "PASSENGER" && "border-border bg-muted text-muted-foreground",
       )}
     >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 rounded-full",
+          role === "ADMIN" && "bg-primary",
+          role === "OPERATOR" && "bg-amber-500",
+          role === "PASSENGER" && "bg-muted-foreground/60",
+        )}
+      />
       {getUserRoleLabel(role)}
     </span>
+  );
+}
+
+function YouBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full bg-gradient-to-r from-primary to-brand-strong px-2 py-0.5 text-[10px] font-bold tracking-wider text-primary-foreground uppercase shadow-xs">
+      You
+    </span>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+  loading,
+}: {
+  label: string;
+  value: number;
+  icon: LucideIcon;
+  loading: boolean;
+}) {
+  return (
+    <div className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-md">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary transition-all group-hover:bg-primary group-hover:text-primary-foreground group-hover:shadow-md group-hover:shadow-primary/30">
+        <Icon className="size-5" aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+          {label}
+        </p>
+        {loading ? (
+          <Skeleton className="mt-1 h-6 w-10" />
+        ) : (
+          <p className="font-heading text-2xl leading-none font-extrabold tracking-tight text-foreground">
+            {value}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -141,7 +190,7 @@ function RoleSelect({
       <SelectTrigger
         size="sm"
         aria-label={`Change role for ${user.name}`}
-        className="h-9 w-full rounded-xl border-border bg-card px-3 text-sm font-medium lg:w-40"
+        className="h-9 w-full rounded-xl border-border/70 bg-card px-3 text-sm font-medium shadow-xs transition-colors hover:border-primary/30 hover:bg-primary/5 lg:w-40"
       >
         <SelectValue>{getUserRoleLabel(user.role)}</SelectValue>
       </SelectTrigger>
@@ -211,7 +260,9 @@ export function AdminUsersClient({
           !Array.isArray((payload as { users?: unknown }).users) ||
           typeof (payload as { truncated?: unknown }).truncated !== "boolean"
         ) {
-          throw new Error("We couldn't load users right now. Please try again.");
+          throw new Error(
+            "We couldn't load users right now. Please try again.",
+          );
         }
 
         const list = payload as { users: unknown[]; truncated: boolean };
@@ -273,17 +324,14 @@ export function AdminUsersClient({
     setUpdateError(null);
 
     try {
-      const response = await adminApiFetch(
-        `/api/v1/admin/users/${target.id}`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ role }),
+      const response = await adminApiFetch(`/api/v1/admin/users/${target.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
         },
-      );
+        body: JSON.stringify({ role }),
+      });
       const payload: unknown = await response.json().catch(() => null);
 
       if (!response.ok) {
@@ -325,8 +373,7 @@ export function AdminUsersClient({
       });
       router.refresh();
     } catch {
-      const message =
-        "We couldn't update that user's role. Please try again.";
+      const message = "We couldn't update that user's role. Please try again.";
       setUpdateError(message);
       toast.add({
         title: "Role not updated",
@@ -341,38 +388,90 @@ export function AdminUsersClient({
   const hasQuery = query.trim().length > 0;
   const showSkeleton = isSearching && users.length === 0;
 
+  const adminCount = users.filter((user) => user.role === "ADMIN").length;
+  const operatorCount = users.filter((user) => user.role === "OPERATOR").length;
+  const passengerCount = users.filter(
+    (user) => user.role === "PASSENGER",
+  ).length;
+
   return (
     <div className="flex flex-col gap-6">
+      {/* ───────── Hero ───────── */}
       <section
         aria-labelledby="admin-users-heading"
-        className="rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8"
+        className="relative overflow-hidden rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/12 via-card to-brand-strong/10 p-6 shadow-sm sm:p-8"
       >
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/15 bg-secondary px-3.5 py-1.5 text-xs font-semibold text-secondary-foreground">
-          <Users className="size-3.5" aria-hidden="true" />
-          Administration
-        </span>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -right-16 size-64 rounded-full bg-primary/15 blur-3xl"
+        />
+        <Users
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-4 -bottom-6 size-44 -rotate-6 text-primary/[0.07] sm:size-56"
+        />
 
-        <h1
-          id="admin-users-heading"
-          className="mt-4 text-3xl leading-tight font-bold tracking-tight text-foreground sm:text-4xl"
-        >
-          User management
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground sm:text-base">
-          Review every registered Railway Express account and manage who can
-          operate as a passenger, operator, or administrator.
-        </p>
+        <div className="relative">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-card/80 px-3.5 py-1.5 text-xs font-semibold text-primary shadow-xs backdrop-blur">
+            <Users className="size-3.5" aria-hidden="true" />
+            Administration
+          </span>
+
+          <h1
+            id="admin-users-heading"
+            className="mt-4 font-heading text-3xl leading-tight font-extrabold tracking-tight text-foreground sm:text-4xl"
+          >
+            User{" "}
+            <span className="bg-gradient-to-r from-primary to-brand-strong bg-clip-text text-transparent">
+              management
+            </span>
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground sm:text-base">
+            Review every registered Railway Express account and manage who can
+            operate as a passenger, operator, or administrator.
+          </p>
+        </div>
       </section>
 
+      {/* ───────── Stats ───────── */}
+      {loadError ? null : (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard
+            label={hasQuery ? "Matched" : "Total users"}
+            value={users.length}
+            icon={Users}
+            loading={showSkeleton}
+          />
+          <StatCard
+            label="Admins"
+            value={adminCount}
+            icon={ShieldCheck}
+            loading={showSkeleton}
+          />
+          <StatCard
+            label="Operators"
+            value={operatorCount}
+            icon={TrainFront}
+            loading={showSkeleton}
+          />
+          <StatCard
+            label="Passengers"
+            value={passengerCount}
+            icon={UserRound}
+            loading={showSkeleton}
+          />
+        </div>
+      )}
+
+      {/* ───────── Directory ───────── */}
       <section
         aria-labelledby="user-directory-heading"
-        className="rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-6"
+        className="rounded-3xl border border-border/70 bg-card p-4 shadow-sm sm:p-6"
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2
               id="user-directory-heading"
-              className="text-lg font-semibold text-foreground"
+              className="font-heading text-lg font-bold text-foreground"
             >
               User directory
             </h2>
@@ -383,7 +482,7 @@ export function AdminUsersClient({
               {isSearching ? (
                 <>
                   <Loader2
-                    className="size-3.5 animate-spin"
+                    className="size-3.5 animate-spin text-primary"
                     aria-hidden="true"
                   />
                   Searching…
@@ -403,7 +502,7 @@ export function AdminUsersClient({
             </label>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
               />
               <Input
@@ -413,7 +512,7 @@ export function AdminUsersClient({
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search by name or email"
                 autoComplete="off"
-                className="h-11 rounded-xl pr-10 pl-9 text-sm"
+                className="h-11 rounded-xl border-border/70 bg-muted/40 pr-10 pl-10 text-sm transition-colors focus-visible:bg-card"
               />
               {query ? (
                 <button
@@ -430,7 +529,7 @@ export function AdminUsersClient({
         </div>
 
         {truncated ? (
-          <p className="mt-3 text-xs text-muted-foreground">
+          <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
             Showing the first 200 users. Refine your search to narrow the list.
           </p>
         ) : null}
@@ -441,7 +540,7 @@ export function AdminUsersClient({
               role="alert"
               className="flex flex-col items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center"
             >
-              <span className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <span className="flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive ring-8 ring-destructive/5">
                 <AlertTriangle className="size-5" aria-hidden="true" />
               </span>
               <div>
@@ -457,12 +556,10 @@ export function AdminUsersClient({
                 variant="outline"
                 onClick={() => setReloadKey((value) => value + 1)}
                 disabled={isSearching}
+                className="rounded-xl"
               >
                 {isSearching ? (
-                  <Loader2
-                    className="size-4 animate-spin"
-                    aria-hidden="true"
-                  />
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : null}
                 Try again
               </Button>
@@ -472,7 +569,7 @@ export function AdminUsersClient({
               {[0, 1, 2].map((item) => (
                 <div
                   key={item}
-                  className="flex items-center gap-3 rounded-2xl border border-border p-4"
+                  className="flex items-center gap-3 rounded-2xl border border-border/70 p-4"
                 >
                   <Skeleton className="size-10 rounded-full" />
                   <div className="flex-1 space-y-2">
@@ -484,12 +581,12 @@ export function AdminUsersClient({
               ))}
             </div>
           ) : users.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border p-10 text-center">
-              <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                <Users className="size-5" aria-hidden="true" />
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-primary/25 bg-primary/[0.03] p-10 text-center">
+              <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary ring-8 ring-primary/5">
+                <Users className="size-6" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-base font-semibold text-foreground">
+                <p className="font-heading text-base font-bold text-foreground">
                   {hasQuery ? "No matching users" : "No users yet"}
                 </p>
                 <p className="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -501,56 +598,51 @@ export function AdminUsersClient({
             </div>
           ) : (
             <>
-              <div className="hidden overflow-hidden rounded-2xl border border-border lg:block">
+              {/* Desktop table */}
+              <div className="hidden overflow-hidden rounded-2xl border border-border/70 lg:block">
                 <table className="w-full">
                   <caption className="sr-only">
                     Registered Railway Express users
                   </caption>
-                  <thead className="bg-muted/60 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  <thead className="bg-gradient-to-r from-primary/[0.07] via-muted/60 to-muted/60 text-left text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
                     <tr>
-                      <th scope="col" className="px-5 py-3">
+                      <th scope="col" className="px-5 py-3.5">
                         User
                       </th>
-                      <th scope="col" className="px-4 py-3">
+                      <th scope="col" className="px-4 py-3.5">
                         Role
                       </th>
-                      <th scope="col" className="px-4 py-3">
+                      <th scope="col" className="px-4 py-3.5">
                         Joined
                       </th>
-                      <th
-                        scope="col"
-                        className="px-5 py-3 text-right"
-                      >
+                      <th scope="col" className="px-5 py-3.5 text-right">
                         Manage role
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border">
+                  <tbody className="divide-y divide-border/60">
                     {users.map((user) => {
                       const isSelf = user.id === currentUserId;
 
                       return (
                         <tr
                           key={user.id}
-                          className="transition-colors hover:bg-muted/40"
+                          className={cn(
+                            "transition-colors hover:bg-primary/[0.04]",
+                            isSelf && "bg-primary/[0.03]",
+                          )}
                         >
-                          <td className="px-5 py-3">
+                          <td className="px-5 py-3.5">
                             <div className="flex min-w-0 items-center gap-3">
                               <UserAvatar
                                 name={user.name}
                                 image={user.image}
-                                className="size-10 text-xs"
+                                className="size-10 text-xs ring-2 ring-primary/15 ring-offset-2 ring-offset-card"
                               />
                               <div className="min-w-0">
                                 <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                                  <span className="truncate">
-                                    {user.name}
-                                  </span>
-                                  {isSelf ? (
-                                    <span className="inline-flex shrink-0 items-center rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold tracking-wider text-secondary-foreground uppercase">
-                                      You
-                                    </span>
-                                  ) : null}
+                                  <span className="truncate">{user.name}</span>
+                                  {isSelf ? <YouBadge /> : null}
                                 </p>
                                 <p className="truncate text-xs text-muted-foreground">
                                   {user.email || "No email address"}
@@ -558,13 +650,13 @@ export function AdminUsersClient({
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             <RoleBadge role={user.role} />
                           </td>
-                          <td className="px-4 py-3 text-sm whitespace-nowrap text-muted-foreground">
+                          <td className="px-4 py-3.5 text-sm whitespace-nowrap text-muted-foreground">
                             {formatJoined(user.createdAt)}
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-5 py-3.5">
                             <div
                               className="flex justify-end"
                               title={
@@ -589,6 +681,7 @@ export function AdminUsersClient({
                 </table>
               </div>
 
+              {/* Mobile cards */}
               <div className="grid grid-cols-1 gap-3 lg:hidden">
                 {users.map((user) => {
                   const isSelf = user.id === currentUserId;
@@ -596,31 +689,32 @@ export function AdminUsersClient({
                   return (
                     <article
                       key={user.id}
-                      className="rounded-2xl border border-border p-4"
+                      className={cn(
+                        "rounded-2xl border border-border/70 p-4 transition-colors hover:border-primary/25",
+                        isSelf && "border-primary/25 bg-primary/[0.03]",
+                      )}
                     >
                       <div className="flex items-start gap-3">
                         <UserAvatar
                           name={user.name}
                           image={user.image}
-                          className="size-11 text-xs"
+                          className="size-11 text-xs ring-2 ring-primary/15 ring-offset-2 ring-offset-card"
                         />
                         <div className="min-w-0 flex-1">
                           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                             <span className="truncate">{user.name}</span>
-                            {isSelf ? (
-                              <span className="inline-flex shrink-0 items-center rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold tracking-wider text-secondary-foreground uppercase">
-                                You
-                              </span>
-                            ) : null}
+                            {isSelf ? <YouBadge /> : null}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
                             {user.email || "No email address"}
                           </p>
+                          <div className="mt-2">
+                            <RoleBadge role={user.role} />
+                          </div>
                         </div>
-                        <RoleBadge role={user.role} />
                       </div>
 
-                      <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="mt-4 flex flex-col gap-2 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
                         <span className="text-xs text-muted-foreground">
                           Joined {formatJoined(user.createdAt)}
                         </span>
@@ -634,9 +728,7 @@ export function AdminUsersClient({
                           <RoleSelect
                             user={user}
                             disabled={isSelf || isUpdating}
-                            onSelect={(role) =>
-                              requestRoleChange(user, role)
-                            }
+                            onSelect={(role) => requestRoleChange(user, role)}
                           />
                         </div>
                       </div>
@@ -649,6 +741,7 @@ export function AdminUsersClient({
         </div>
       </section>
 
+      {/* ───────── Confirm dialog ───────── */}
       <AlertDialog
         open={selectedUser !== null}
         onOpenChange={(open) => {
@@ -686,25 +779,23 @@ export function AdminUsersClient({
           </AlertDialogHeader>
 
           {updateError ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+            >
               {updateError}
             </p>
           ) : null}
 
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isUpdating}>
-              Cancel
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={isUpdating}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               disabled={isUpdating}
               onClick={confirmRoleChange}
             >
               {isUpdating ? (
                 <>
-                  <Loader2
-                    className="size-4 animate-spin"
-                    aria-hidden="true"
-                  />
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                   Updating…
                 </>
               ) : (
