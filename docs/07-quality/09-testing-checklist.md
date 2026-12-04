@@ -31,7 +31,7 @@
 
 | ID | Test | Source |
 | --- | --- | --- |
-| I-01 | Session create → read → revoke against MongoDB; `tokenHash` unique; revoked token rejected | `FR-903`, ADR-0004 🟡 |
+| I-01 | Better Auth sign-in → JWT issued → Express verifies signature, `iss`, `aud`, and `exp`; an invalid or expired token returns `401 TOKEN_INVALID`; a revoked Better Auth session stops issuing new tokens | `FR-903`, ADR-0004 **Accepted** |
 | I-02 | Hold creation inserts every required seat-segment lock in one transaction; a duplicate key `11000` aborts all of them | `FR-301`, `FR-307`, ADR-0014 🟡 |
 | I-03 | Expired lock is reclaimable once via conditional update with matched-count check; a second conflict yields `SEAT_UNAVAILABLE` | `FR-304`, `docs/05` §11.4 |
 | I-04 | **Concurrent bookings:** two principals request the same seat and segment; exactly one wins, the other gets `SEAT_UNAVAILABLE`, and no partial hold or double occupancy exists | `INV-04`, `NFR-202`, `NFR-103` 🟡 `Q-18` |
@@ -51,9 +51,9 @@
 
 | ID | Test | Source |
 | --- | --- | --- |
-| A-01 | Register → login → session read → logout → session rejected; generic `INVALID_CREDENTIALS` for unknown email and wrong password | `FR-901`–`FR-903` 🟡 `Q-08` |
-| A-02 | Missing CSRF token on a mutation → `403 CSRF_TOKEN_INVALID`; rate-limited auth → `429` with `Retry-After` | ADR-0004 🟡, `NFR-305` |
-| A-03 | Authorization matrix: each role × each protected endpoint returns allowed or `403 FORBIDDEN`; unknown role denied by default | `NFR-303`, `docs/02` §3 |
+| A-01 | Better Auth register → sign-in → session read → sign-out → session rejected; identical generic error for unknown email and wrong password | `FR-901`–`FR-903` 🟡 `Q-08`, ADR-0004 **Accepted** |
+| A-02 | Express CORS rejects an unlisted origin; Better Auth rate-limits sign-in, sign-up, and recovery → `429` with `Retry-After` | `NFR-305`, ADR-0004 **Accepted** |
+| A-03 | Authorization matrix: each implemented role (`PASSENGER`, `OPERATOR`, `ADMIN`) × each protected endpoint returns allowed or `403 FORBIDDEN`; an unknown role is denied by default | `NFR-303`, `docs/api/06` §1.7 |
 | A-04 | Ownership: a second account gets `403 NOT_OWNER` on every booking, hold, payment, refund, and ticket resource | `R-01`, `FR-905` |
 | A-05 | Public by-reference lookup: unknown reference and wrong verification produce the same `404` and are rate-limited | `FR-701` 🟡 `Q-08` `Q-28` |
 | A-06 | Search: valid result includes departure, arrival with day offset, duration, classes, availability, party total; sorting and cursor pagination work | `FR-105`, `FR-106`, `FR-110` |
@@ -69,6 +69,7 @@
 | A-16 | Admin: stations, trains, routes, schedules, runs, composition, fares, sales; publish overlap → `409`; capacity below occupancy → `409`; audit and reports are read-only | `FR-1001`–`FR-1012`, `FR-1203` 🟡 `Q-17` |
 | A-17 | Error contract: every failure is `application/problem+json` with a stable `code`, field errors where applicable, and `X-Request-Id`; no stack trace, query text, or PII | `docs/api/06` §2, `NFR-503` |
 | A-18 | Idempotency required on exactly the seven mutating endpoints documented in `docs/api/06` §1.8 | `FR-501`, `FR-502` |
+| A-19 | Admin users: `ADMIN` lists/searches users without auth fields; non-admin gets `403`; self-role change gets `403 SELF_ROLE_CHANGE_FORBIDDEN`; demoting the last administrator gets `409 LAST_ADMIN_REQUIRED`; concurrent demotions cannot both pass | `docs/api/06` §15, `NFR-303`, `INV-14` |
 
 ## 4. Essential end-to-end tests (browser, sandbox only)
 
@@ -116,4 +117,4 @@
 
 ## 8. Not testable until decided
 
-Guest booking (`Q-08`), post-booking changes (`D-25`), partial cancellation (`D-38`), seat-level vs class-level selection (`D-15`), fare model (`D-12`), cut-off and fee tiers (`D-37`, `D-39`), report columns/export format (`Q-17`), notification delivery (`D-33`), `risk_level=1` policy, admin MFA, payment-initiation rate-limit contract gap (ADR-0004 vs `docs/api/06` §1.12), manual refund actor conflict (`FR-808` vs `EP-33`), and numeric performance/DR targets (`Q-18`). Write the test skeleton only when the decision is closed; do not assert an invented value.
+Guest booking (`Q-08`), post-booking changes (`D-25`), partial cancellation (`D-38`), seat-level vs class-level selection (`D-15`), fare model (`D-12`), cut-off and fee tiers (`D-37`, `D-39`), report columns/export format (`Q-17`), notification delivery (`D-33`), `risk_level=1` policy, admin MFA, payment-initiation rate-limit contract gap (`docs/04` §9.1 vs `docs/api/06` §1.12), manual refund actor conflict (`FR-808` vs `EP-33`), and numeric performance/DR targets (`Q-18`). Write the test skeleton only when the decision is closed; do not assert an invented value.

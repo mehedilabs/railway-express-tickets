@@ -4,16 +4,18 @@
 | --- | --- |
 | Document | API Specification |
 | Project | Railway Ticket Booking System |
-| Stage | 06 — Interface contract (pre-implementation) |
-| Status | **Proposed — requires approval** |
-| Inputs | `docs/01`, `docs/02`, `docs/03`, `docs/04`, `docs/05`, ADR-0004, ADR-0005, ADR-0007, ADR-0011 |
+| Stage | 06 — Interface contract |
+| Status | **Confirmed authentication** (ADR-0003, ADR-0004); remaining contract **Proposed** |
+| Inputs | `docs/01`, `docs/02`, `docs/03`, `docs/04`, `docs/05`, ADR-0003, ADR-0004, ADR-0005, ADR-0007, ADR-0011 |
 | Companion artefact | [`openapi.yaml`](openapi.yaml) — OpenAPI 3.1.0 |
 | Audience | Frontend, backend, QA, security, support operations |
-| Last updated | 2026-11-30 |
+| Last updated | 2026-12-04 |
 
 > **Scope.** This document defines the **HTTP contract only**: methods, URLs, authentication, authorization, parameters, request bodies, responses, status codes, and validation. It contains **no implementation, no controllers, no persistence code, and no client code**.
 >
-> **Approval status.** MongoDB, the 10-minute hold, and manual refunds are accepted (ADR-0013, ADR-0015). The REST style is **Proposed** (ADR-0011). Business values that are still undecided appear as `🟡` or `❓` and are consolidated in §18. No undecided value is hard-coded into this contract; where a value is required, the contract says it is **configurable** and names the decision.
+> **Authentication boundary.** Authentication is owned by **Better Auth** in the Next.js application at `/api/auth/*` (ADR-0004). The Express API exposes **no** registration, login, logout, or password endpoints. Clients obtain a short-lived JWT from Better Auth and send `Authorization: Bearer <token>` to Express. Express verifies the token against the Better Auth JWKS endpoint.
+>
+> **Approval status.** The stack and authentication decisions are accepted (ADR-0003, ADR-0004). MongoDB, the 10-minute hold, and manual refunds are accepted (ADR-0013, ADR-0015). The REST style is **Proposed** (ADR-0011). Business values that are still undecided appear as `🟡` or `❓` and are consolidated in §18. No undecided value is hard-coded into this contract; where a value is required, the contract says it is **configurable** and names the decision.
 
 ---
 
@@ -90,24 +92,29 @@ Unsupported request media types are rejected with `415 UNSUPPORTED_MEDIA_TYPE`.
 
 | Aspect | Rule |
 | --- | --- |
-| Mechanism | Opaque session token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie named `sid` (ADR-0004) |
-| Transmission | Cookie only. `Authorization: Bearer` is not supported in this release |
-| Session lifetime | Idle timeout plus absolute maximum, both configurable |
-| Revocation | Server-side and immediate; a revoked session fails with `401 SESSION_EXPIRED` |
-| CSRF | `SameSite=Lax` plus a double-submit token: cookie `csrf` mirrored in the `X-CSRF-Token` header on every state-changing request |
-| Credential recovery | 🟡 Depends on `Q-08` (accounts may not exist) |
+| Identity provider | **Better Auth** in the Next.js application at `/api/auth/*` (ADR-0004). It owns registration, sign-in, social sign-in, password recovery, and session storage |
+| Token issuance | The Better Auth **JWT plugin** issues a short-lived JWT signed with an asymmetric key pair (default **EdDSA/Ed25519**). Clients obtain it from `GET /api/auth/token` or the `set-auth-jwt` response header |
+| Transmission | `Authorization: Bearer <token>` on every authenticated Express request. The Express API does not accept the Better Auth session cookie as a credential |
+| Verification | Express verifies the signature against `/api/auth/jwks` and checks `iss`, `aud`, `exp`, and `nbf`. It does not call Better Auth per request |
+| Token lifetime | 15 minutes by default, configurable in the JWT plugin. The Better Auth session lifetime is longer and governs sign-in |
+| Revocation | Better Auth revokes the session immediately; an already-issued JWT remains valid until it expires. Signing-key rotation invalidates outstanding tokens |
+| CSRF | Not applicable to Express endpoints because they are Bearer-only. Better Auth protects its own cookie-based endpoints |
+| Credential recovery | Provided by Better Auth; 🟡 depends on `Q-08` (accounts may not exist) |
+
+> **Implementation status.** Better Auth is configured in `web/src/lib/auth.ts`; Express JWT verification and the admin user endpoints are implemented. The remaining endpoint families in this document are proposed.
 
 ### 1.7 Authorization
 
-Server-side and deny-by-default (`NFR-303`). Coarse capabilities come from RBAC; ownership is checked in the application layer (`R-01`). Roles: `PASSENGER`, `SUPPORT`, `OPS_ADMIN`, `FINANCE`, `SYS_ADMIN`, `AUDITOR` (`docs/05` §3.2).
+Server-side and deny-by-default (`NFR-303`). Express verifies the JWT, then applies role capabilities and ownership checks. The **implemented** roles are `PASSENGER`, `OPERATOR`, and `ADMIN`. The broader role matrix in `docs/02` (`SUPPORT`, `OPS_ADMIN`, `FINANCE`, `SYS_ADMIN`, `AUDITOR`) remains **proposed** and is not enforced until the corresponding modules are built.
 
 | Failure | Response |
 | --- | --- |
-| No session | `401 UNAUTHENTICATED` |
-| Expired or revoked session | `401 SESSION_EXPIRED` |
-| Missing CSRF token on a mutating request | `403 CSRF_TOKEN_INVALID` |
+| Missing or malformed bearer token | `401 UNAUTHENTICATED` |
+| Invalid signature, issuer, audience, or expired token | `401 TOKEN_INVALID` |
 | Role lacks the capability | `403 FORBIDDEN` |
 | Authenticated but not the owner | `403 NOT_OWNER` (never `404`, to avoid ambiguity for the owner) |
+| Attempt to change one's own role | `403 SELF_ROLE_CHANGE_FORBIDDEN` |
+| Attempt to remove the last administrator | `409 LAST_ADMIN_REQUIRED` |
 
 > **Anti-enumeration rule.** Public lookups that accept a reference (`EP-17`) return the **same** `404` whether the reference is unknown or the verification factor is wrong.
 
@@ -155,7 +162,7 @@ Server-side and deny-by-default (`NFR-303`). Coarse capabilities come from RBAC;
 
 | Scope | Limit | Response |
 | --- | --- | --- |
-| `POST /auth/login`, `POST /auth/register`, `POST /auth/password/*` | Per IP and per account, configurable (`NFR-305`) | `429 RATE_LIMITED` + `Retry-After` |
+| Better Auth sign-in, sign-up, and password-recovery endpoints | Per IP and per account, configurable (`NFR-305`) | `429 RATE_LIMITED` + `Retry-After` |
 | `GET /bookings/by-reference`, support lookups | Per principal, configurable | `429 RATE_LIMITED` |
 | `POST /holds` | Per principal/session, configurable (`FR-306`) | `429 RATE_LIMITED` or `409 HOLD_LIMIT_EXCEEDED` |
 | Gateway IPN | **Exempt** | Must never be throttled away |
@@ -216,8 +223,8 @@ RFC 9457 `application/problem+json` with a stable machine-readable `code` and op
 | `202 Accepted` | Long-running provider operation accepted (manual refund submission, export) |
 | `204 No Content` | Idempotent action completed with no body (logout, hold release) |
 | `400 Bad Request` | Malformed request or field validation failure |
-| `401 Unauthorized` | Missing, invalid, expired, or revoked session |
-| `403 Forbidden` | Role, ownership, or CSRF failure |
+| `401 Unauthorized` | Missing, malformed, invalid, or expired bearer token |
+| `403 Forbidden` | Role or ownership failure |
 | `404 Not Found` | Resource does not exist, or reference verification failed |
 | `405 Method Not Allowed` | Method not supported for the path |
 | `409 Conflict` | Concurrency, duplicate, or state conflict |
@@ -238,12 +245,12 @@ RFC 9457 `application/problem+json` with a stable machine-readable `code` and op
 | `MALFORMED_REQUEST` | 400 | Body is not valid JSON or is structurally invalid | — |
 | `IDEMPOTENCY_KEY_REQUIRED` | 400 | Required idempotency header missing | `FR-501` |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Non-JSON body | — |
-| `UNAUTHENTICATED` | 401 | No session | `ADR-0004` |
-| `SESSION_EXPIRED` | 401 | Session expired or revoked | `FR-903` |
-| `INVALID_CREDENTIALS` | 401 | Login failed (deliberately generic) | `NFR-305` |
-| `CSRF_TOKEN_INVALID` | 403 | Missing or mismatched CSRF token | `ADR-0004` |
+| `UNAUTHENTICATED` | 401 | Missing or malformed bearer token | `ADR-0004` |
+| `TOKEN_INVALID` | 401 | Invalid signature, issuer, audience, expired, or not-yet-valid token | `ADR-0004` |
 | `FORBIDDEN` | 403 | Role lacks capability | `NFR-303` |
 | `NOT_OWNER` | 403 | Authenticated but not the resource owner | `R-01` |
+| `SELF_ROLE_CHANGE_FORBIDDEN` | 403 | Actor attempted to change their own role | `EP-58` |
+| `LAST_ADMIN_REQUIRED` | 409 | Attempt to remove the last administrator | `EP-58` |
 | `RESOURCE_NOT_FOUND` | 404 | Generic not found | — |
 | `NO_PAYMENT_ATTEMPT` | 404 | Booking has no payment attempt yet | `FR-508` |
 | `METHOD_NOT_ALLOWED` | 405 | Unsupported method | — |
@@ -298,12 +305,7 @@ Used inside `errors[].code` when the top-level code is `VALIDATION_FAILED`:
 
 | ID | Method and path | Purpose | Access |
 | --- | --- | --- | --- |
-| EP-01 | `POST /api/v1/auth/register` | Create an account | Public 🟡 `Q-08` |
-| EP-02 | `POST /api/v1/auth/login` | Start a session | Public |
-| EP-03 | `POST /api/v1/auth/logout` | End the current session | Any authenticated |
-| EP-04 | `GET /api/v1/auth/session` | Read the current session | Any authenticated |
-| EP-05 | `POST /api/v1/auth/password/forgot` | Request a reset token | Public 🟡 `Q-08` |
-| EP-06 | `POST /api/v1/auth/password/reset` | Consume a reset token | Public 🟡 `Q-08` |
+| EP-01–EP-06 | `/api/auth/*` (Better Auth, Next.js) | Registration, sign-in, sign-out, session read, password recovery | Per Better Auth 🟡 `Q-08` |
 | EP-07 | `GET /api/v1/stations` | Station lookup | Public |
 | EP-08 | `GET /api/v1/stations/{code}` | Station detail | Public |
 | EP-09 | `GET /api/v1/journeys/search` | Journey search | Public |
@@ -354,9 +356,9 @@ Used inside `errors[].code` when the top-level code is `VALIDATION_FAILED`:
 | EP-54 | `GET /api/v1/admin/reports/sales` | Sales and occupancy report | `OPS_ADMIN` · `FINANCE` · `SYS_ADMIN` · `AUDITOR` 🟡 `Q-17` |
 | EP-55 | `GET /api/v1/admin/reports/export` | Export a report | Same as EP-54 🟡 `Q-17` |
 | EP-56 | `GET /api/v1/admin/audit` | Query the audit trail | `AUDITOR` · `SYS_ADMIN` 🟡 `Q-20` |
-| EP-57 | `GET /api/v1/admin/users` | List users | `SYS_ADMIN` 🟡 no FR |
-| EP-58 | `POST /api/v1/admin/users/{userId}/roles` | Grant a role | `SYS_ADMIN` 🟡 no FR |
-| EP-59 | `DELETE /api/v1/admin/users/{userId}/roles/{roleCode}` | Revoke a role | `SYS_ADMIN` 🟡 no FR |
+| EP-57 | `GET /api/v1/admin/users` | List or search users | `ADMIN` — **implemented** |
+| EP-58 | `PATCH /api/v1/admin/users/{userId}` | Update a user's role | `ADMIN` — **implemented** |
+| EP-59 | `POST/DELETE /api/v1/admin/users/{userId}/roles` | Grant or revoke individual role codes | `SYS_ADMIN` 🟡 **proposed, not implemented** |
 
 > **Privileged read roles** means `SUPPORT`, `OPS_ADMIN`, `FINANCE`, `SYS_ADMIN`, `AUDITOR`, each under an audit record (`INV-14`, `R-01`).
 
@@ -512,72 +514,33 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 
 ---
 
-## 5. Authentication endpoints
+## 5. Authentication (Better Auth)
 
-### EP-01 `POST /api/v1/auth/register`
+Authentication is **not** implemented by the Express API. Better Auth is mounted in the Next.js application at `/api/auth/*` and owns these capabilities. The installed Better Auth version is authoritative for exact request and response shapes; this document does not duplicate them.
 
-**Purpose.** Create a `PASSENGER` account. 🟡 Required only if `Q-08` approves accounts.
+| ID | Capability | Better Auth endpoint (default) | Access | Notes |
+| --- | --- | --- | --- | --- |
+| EP-01 | Create account | `POST /api/auth/sign-up/email` | Public 🟡 `Q-08` | Creates a `PASSENGER` account. Password policy 🟡 not defined in `docs/02` |
+| EP-02 | Sign in | `POST /api/auth/sign-in/email` | Public | Establishes the Better Auth session cookie. Failures are generic to prevent enumeration |
+| EP-03 | Sign out | `POST /api/auth/sign-out` | Any authenticated | Revokes the Better Auth session immediately |
+| EP-04 | Read session | `GET /api/auth/get-session` | Any authenticated | With the JWT plugin enabled, the response also exposes the `set-auth-jwt` header |
+| EP-05 | Request password reset | `POST /api/auth/request-password-reset` | Public 🟡 `Q-08` | Always returns the same success response to prevent enumeration |
+| EP-06 | Reset password | `POST /api/auth/reset-password` | Public 🟡 `Q-08` | Consumes a single-use reset token and revokes existing sessions |
 
-| Aspect | Contract |
-| --- | --- |
-| Access | Public. Rate limited per IP (`NFR-305`) |
-| Body | `email` (required, RFC 5321 practical limit ≤ 254, normalised to lower case) · `password` (required, see rules) · `fullName` (required, 1–120) · `phone` (optional, E.164 recommended) |
-| Success | `201` → `{ userId, email, fullName, status }` |
-| Errors | `400 VALIDATION_FAILED` · `409 RESOURCE_EXISTS` (email already registered) · `415` · `429 RATE_LIMITED` · `503` |
-| Rules | Password policy ❓ not defined in `docs/02`; proposed default ≥ 12 characters, rejected if it appears in a breached-password list. Argon2id hashing is server-side and never returned (`FR-902`) |
-| Traces | `FR-901`, `FR-902`, `Q-08` |
-
-### EP-02 `POST /api/v1/auth/login`
+### 5.1 JWT issuance and verification
 
 | Aspect | Contract |
 | --- | --- |
-| Access | Public. Rate limited per IP **and** per account |
-| Body | `email` (required) · `password` (required) |
-| Success | `200` → `{ userId, roles, expiresAt }` and `Set-Cookie: sid=...; HttpOnly; Secure; SameSite=Lax` plus a `csrf` cookie |
-| Errors | `400` · `401 INVALID_CREDENTIALS` (identical for unknown email and wrong password) · `403 FORBIDDEN` (suspended account) · `429 RATE_LIMITED` · `503` |
-| Rules | No user enumeration. Failed attempts counted per account and per IP. Session is server-side and revocable (`FR-903`) |
-| Traces | `FR-903`, `NFR-305` |
+| Token endpoint | `GET /api/auth/token` → `{ "token": "<jwt>" }`. Requires the Better Auth session cookie |
+| Public keys | `GET /api/auth/jwks` → `{ "keys": [...] }` |
+| Signing | Asymmetric key pair managed by the Better Auth JWT plugin; default algorithm EdDSA (Ed25519) |
+| Claims used by Express | `sub` (user id), `role`, `iss`, `aud`, `iat`, `exp`, `nbf` |
+| Verification | Signature selected by the token `kid`; `iss` and `aud` equal the configured Better Auth base URL; `exp` and `nbf` checked with a small clock tolerance |
+| Token lifetime | 15 minutes by default; configurable in the plugin |
+| Errors | `401 UNAUTHENTICATED` for a missing or malformed token; `401 TOKEN_INVALID` for an invalid, expired, or wrongly scoped token |
+| Logging | Tokens are never logged, returned in errors, or placed in URLs |
 
-### EP-03 `POST /api/v1/auth/logout`
-
-| Aspect | Contract |
-| --- | --- |
-| Access | Any authenticated session |
-| Headers | `X-CSRF-Token` required |
-| Body | None |
-| Success | `204`, session revoked server-side and cookie cleared. Repeating the call is also `204` |
-| Errors | `401` · `403 CSRF_TOKEN_INVALID` |
-| Traces | `FR-903` |
-
-### EP-04 `GET /api/v1/auth/session`
-
-| Aspect | Contract |
-| --- | --- |
-| Access | Any authenticated session |
-| Success | `200` → `{ userId, email, fullName, roles, createdAt, expiresAt, idleExpiresAt }` |
-| Errors | `401 UNAUTHENTICATED` · `401 SESSION_EXPIRED` |
-| Traces | `FR-903`, `FR-905` |
-
-### EP-05 `POST /api/v1/auth/password/forgot`
-
-| Aspect | Contract |
-| --- | --- |
-| Access | Public. Rate limited per IP and per email |
-| Body | `email` (required) |
-| Success | `202` with an empty body — **always**, whether or not the account exists (anti-enumeration) |
-| Errors | `400` · `429 RATE_LIMITED` |
-| Rules | Token is single-use, hashed at rest, short-lived; delivery channel 🟡 `D-33` |
-| Traces | `FR-904`, `Q-08` |
-
-### EP-06 `POST /api/v1/auth/password/reset`
-
-| Aspect | Contract |
-| --- | --- |
-| Access | Public. Rate limited |
-| Body | `token` (required) · `newPassword` (required) |
-| Success | `204`. All existing sessions for the user are revoked |
-| Errors | `400 VALIDATION_FAILED` with `errors[].code` ∈ `TOKEN_INVALID` · `TOKEN_EXPIRED` · `TOKEN_USED` · `PASSWORD_TOO_WEAK` · `429` |
-| Traces | `FR-904` |
+> **Why the Express API has no auth endpoints.** Better Auth already owns credential verification, social sign-in, session storage, and password recovery. Duplicating them in Express would create two sources of truth and was explicitly rejected in ADR-0004.
 
 ---
 
@@ -673,7 +636,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | `PASSENGER` (owner). Guest 🟡 `Q-08` |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | See below |
 | Success | `201` → `Hold`; `Location: /api/v1/holds/{holdId}` |
 | Errors | `400 VALIDATION_FAILED` · `401` · `403` · `409 SEAT_UNAVAILABLE` (with `meta.affectedSeats`, no partial hold) · `409 HOLD_LIMIT_EXCEEDED` · `409 IDEMPOTENCY_KEY_REUSED` · `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` · `422 SALES_CLOSED` · `429` · `503 SERVICE_UNAVAILABLE` |
@@ -736,9 +699,9 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | Owner only |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Success | `204`. Releasing an already `RELEASED` or `EXPIRED` hold is also `204` (idempotent) |
-| Errors | `401` · `403 NOT_OWNER` · `403 CSRF_TOKEN_INVALID` · `404` · `409 HOLD_ALREADY_CONSUMED` |
+| Errors | `401` · `403 NOT_OWNER` · `404` · `409 HOLD_ALREADY_CONSUMED` |
 | Rules | Release frees exactly the held seats and segments; it never touches another hold's locks |
 
 ---
@@ -752,7 +715,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | `PASSENGER` (owner of the hold). Guest 🟡 `Q-08` |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | See below |
 | Success | `201` → `Booking` with `status = PENDING_PAYMENT`, `reference`, `expiresAt`, and the amount breakdown; `Location: /api/v1/bookings/{bookingId}` |
 | Errors | `400 VALIDATION_FAILED` · `401` · `403` · `404 RESOURCE_NOT_FOUND` (hold) · `409 HOLD_EXPIRED` · `409 IDEMPOTENCY_KEY_REUSED` · `409 DUPLICATE_BOOKING_SUSPECTED` 🟡 `D-43` · `422 PASSENGER_SEAT_COUNT_MISMATCH` · `422 PAYMENT_AMOUNT_OUT_OF_RANGE` · `429` · `500` |
@@ -829,7 +792,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | Owner |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | Any subset of `{ serviceDate, classCode, passengerIds }` |
 | Success | None in this release |
 | Errors | `422 CHANGES_UNSUPPORTED` with `detail` explaining the approved alternative (cancel and rebook) · `401` · `403` · `404` |
@@ -856,7 +819,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | Owner of the booking |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | Empty object `{}`. Amount, currency, and callback URLs are **server-side only**; a client-supplied amount is ignored and rejected if present |
 | Success | `201` → `{ paymentId, bookingId, tranId, amountMinor, currency, status: "INITIATED", gatewayPageUrl, expiresAt, createdAt }` |
 | Errors | `401` · `403 NOT_OWNER` · `404` · `409 HOLD_EXPIRED` (re-select seats; the hold is never extended) · `409 BOOKING_STATE_CONFLICT` · `409 PAYMENT_CONFLICT` · `409 PAYMENT_ATTEMPT_EXISTS` · `409 IDEMPOTENCY_KEY_REUSED` · `422 PAYMENT_AMOUNT_OUT_OF_RANGE` · `502 GATEWAY_ERROR` · `503 GATEWAY_UNAVAILABLE` |
@@ -879,7 +842,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 
 | Aspect | Contract |
 | --- | --- |
-| Access | Public network endpoint. **No session, no CSRF, no idempotency header.** Authenticity comes from server-side validation, never from the payload |
+| Access | Public network endpoint. **No authentication, no idempotency header.** Authenticity comes from server-side validation, never from the payload |
 | Body | `application/x-www-form-urlencoded` gateway fields: `tran_id`, `val_id`, `amount`, `currency`, `status`, `bank_tran_id`, `risk_level`, and others |
 | Success | `200` → `{ "received": true }` once the notification is durably recorded. Returned even when the transaction is unknown or invalid, so the gateway does not retry indefinitely; the anomaly is logged and alerted |
 | Errors | `400 MALFORMED_REQUEST` only when the body cannot be parsed at all |
@@ -899,7 +862,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | Owner |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | `{ "passengerIds": ["..."] }` — omit or send `[]` for the whole booking |
 | Success | `200` → `{ quoteId, bookingId, passengerIds, currency, paidAmountMinor, feeMinor, refundMinor, cancellable, reason?, cutOffAt, validUntil }` |
 | Errors | `401` · `403 NOT_OWNER` · `404` · `409 BOOKING_STATE_CONFLICT` · `422 PARTIAL_CANCELLATION_UNSUPPORTED` 🟡 `D-38` |
@@ -913,7 +876,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | Owner |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | `passengerIds` (optional array; empty = whole booking) · `reason` (optional, ≤ 200 characters) · `expectedRefundMinor` (optional 🟡, guards against a changed fee since the quote) |
 | Success | `201` → `{ bookingId, bookingStatus, cancelledPassengerIds, releasedSegments, refund: Refund, feeMinor, refundMinor }` |
 | Errors | `401` · `403 NOT_OWNER` · `404` · `409 BOOKING_STATE_CONFLICT` (terminal or unpaid) · `409 QUOTE_STALE` · `409 IDEMPOTENCY_KEY_REUSED` · `409 REFUND_AMOUNT_EXCEEDS_CAPTURED` · `422 CANCELLATION_NOT_ALLOWED` (cut-off, `FR-708`) · `422 PARTIAL_CANCELLATION_UNSUPPORTED` 🟡 `D-38` · `429` |
@@ -981,7 +944,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | `SUPPORT`, `OPS_ADMIN` 🟡 `Q-13` |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | `{ "assigneeUserId": "..." }` |
 | Success | `200` → `ReconciliationCase` |
 | Errors | `400` · `401` · `403` · `404` · `409 CASE_NOT_OPEN` |
@@ -993,7 +956,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | Same as EP-28 |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | `{ "body": "..." }` — 1–2000 characters |
 | Success | `201` → the created note `{ noteId, authorUserId, body, createdAt }` |
 | Errors | `400` · `401` · `403` · `404` · `409 CASE_NOT_OPEN` |
@@ -1006,7 +969,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | `FINANCE` 🟡 |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | `{ "decision": "APPROVED" \| "REJECTED", "remark": "..." }` (remark ≤ 500 characters, required for `REJECTED`) |
 | Success | `200` → `Refund` |
 | Errors | `400` · `401` · `403` · `404` · `409 REFUND_STATE_INVALID` |
@@ -1019,7 +982,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | `FINANCE` 🟡 `Q-13` |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | `{ "remark": "..." }` — 1–100 characters (gateway field). Amount is taken from the refund record, never from the client |
 | Success | `202` → `{ refundId, status: "PROCESSING", providerRef, submittedAt }` |
 | Errors | `401` · `403` · `404` · `409 REFUND_STATE_INVALID` · `409 REFUND_AMOUNT_EXCEEDS_CAPTURED` · `409 IDEMPOTENCY_KEY_REUSED` · `502 GATEWAY_ERROR` · `503 GATEWAY_UNAVAILABLE` |
@@ -1033,7 +996,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 | Aspect | Contract |
 | --- | --- |
 | Access | `SUPPORT`, `OPS_ADMIN` 🟡 |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | Same as EP-24 plus `reason` **required** (1–500 characters) |
 | Success | `201` → same result shape as EP-24, with `actorUserId` recorded |
 | Errors | `401` · `403` · `404` · `409 BOOKING_STATE_CONFLICT` · `422 CANCELLATION_NOT_ALLOWED` · `429` |
@@ -1043,7 +1006,7 @@ These shapes are referenced by every endpoint. Field names match `docs/05` so th
 
 ## 13. Administration
 
-All administration endpoints require a session, `X-CSRF-Token` on mutation, and produce an audit record (`FR-1201`, `INV-14`).
+All administration endpoints require a Bearer token and the stated role, and produce an audit record (`FR-1201`, `INV-14`).
 
 ### EP-35 `GET /api/v1/admin/stations`
 
@@ -1166,7 +1129,7 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 
 | Aspect | Contract |
 | --- | --- |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | None |
 | Success | `200` → `Schedule` with `status = PUBLISHED` |
 | Errors | `401` · `403` · `404` · `409 SCHEDULE_OVERLAP` (overlapping validity for the same train, `FR-1012`) · `422 STOP_SET_MISMATCH` |
@@ -1191,7 +1154,7 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 | Aspect | Contract |
 | --- | --- |
 | Access | `OPS_ADMIN`, `SYS_ADMIN` |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | `coaches` (required, ≥ 1): `code` (required, unique within the run) · `classCode` (required) · `position` (required, ≥ 0) · `seats` (required, ≥ 1): `seatNumber` (required, unique within the coach) · `position` (required) · `seatType` (optional 🟡 `D-17`) · `isAccessible` (boolean, default `false`) |
 | Success | `200` → `Run` composition summary |
 | Errors | `400 VALIDATION_FAILED` (`DUPLICATE_VALUE`, `RANGE`) · `401` · `403` · `404` · `409 IMMUTABLE_COMPOSITION` · `409 CAPACITY_BELOW_OCCUPANCY` |
@@ -1214,7 +1177,7 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 | Aspect | Contract |
 | --- | --- |
 | Access | `OPS_ADMIN`, `SYS_ADMIN` |
-| Headers | `X-CSRF-Token` required |
+| Headers | `Authorization: Bearer <jwt>` required |
 | Body | `{ "state": "OPEN" \| "CLOSED", "opensAt": "...", "closesAt": "..." }` |
 | Success | `200` → `Run` |
 | Errors | `400` · `401` · `403` · `404` · `409 BOOKING_STATE_CONFLICT` (invalid transition) · `422` (composition or fares missing 🟡) |
@@ -1226,7 +1189,7 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 | Aspect | Contract |
 | --- | --- |
 | Access | `OPS_ADMIN` 🟡 `D-13` |
-| Headers | `Idempotency-Key` required · `X-CSRF-Token` required |
+| Headers | `Idempotency-Key` required |
 | Body | `{ "reason": "..." }` — required, 1–500 characters |
 | Success | `201` → `{ runId, status: "CANCELLED", affectedBookings, refundReasonCode: "OPERATOR_CANCELLATION" }` |
 | Errors | `401` · `403` · `404` · `409 IDEMPOTENCY_KEY_REUSED` · `422 RUN_NOT_CANCELLABLE` |
@@ -1281,36 +1244,40 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 
 ---
 
-## 15. Users and roles
+## 15. Users and roles (implemented)
 
-> 🟡 **No functional requirement covers user administration.** These endpoints follow the capability matrix in `docs/02` §3 ("Manage users/roles — Sys Admin") and `R-04` (role assignment is audited). They are included for completeness and flagged in §18.
+> **Status.** Admin User Management is implemented in the Express API behind JWT verification. The Next.js API routes that previously performed these operations have been removed. The implemented role values are `PASSENGER`, `OPERATOR`, and `ADMIN`. The broader role matrix in `docs/02` remains proposed.
+>
+> **Audit status.** The audit module is not implemented yet, so these endpoints do not currently write audit records. Adding the audit record is required before the administration module is considered complete (`R-04`, `INV-14`).
 
 ### EP-57 `GET /api/v1/admin/users`
 
 | Aspect | Contract |
 | --- | --- |
-| Access | `SYS_ADMIN` |
-| Query | `q` (email or name) · `role` · `status` · `limit` · `cursor` |
-| Success | `200` → `{ items: [{ userId, email, fullName, status, roles, createdAt, lastLoginAt? }], page }` |
-| Errors | `400` · `401` · `403` |
+| Access | `ADMIN` |
+| Headers | `Authorization: Bearer <jwt>` |
+| Query | `query` (optional, ≤100 characters; case-insensitive match on name or email) |
+| Success | `200` → `{ users: AdminUser[], truncated: boolean }`. At most 200 users are returned; `truncated` is `true` when more exist |
+| Errors | `401 UNAUTHENTICATED` · `401 TOKEN_INVALID` · `403 FORBIDDEN` · `500` |
+| Rules | The projection returns only `id`, `name`, `email`, `image`, `role`, and `createdAt`; authentication fields are never returned. Results are sorted by `createdAt` descending, then `_id` descending. Responses are `no-store` |
 
-### EP-58 `POST /api/v1/admin/users/{userId}/roles`
+`AdminUser`: `{ id, name, email, image: string | null, role: "PASSENGER" | "OPERATOR" | "ADMIN", createdAt: string | null }`
 
-| Aspect | Contract |
-| --- | --- |
-| Body | `{ "roleCode": "SUPPORT" }` |
-| Success | `201` → `{ userId, roles }` |
-| Errors | `400` (`ENUM`) · `401` · `403` · `404` · `409 ROLE_ALREADY_GRANTED` |
-| Rules | Audited (`R-04`). Granting `SYS_ADMIN` may require a second approver 🟡 `Q-32` |
-
-### EP-59 `DELETE /api/v1/admin/users/{userId}/roles/{roleCode}`
+### EP-58 `PATCH /api/v1/admin/users/{userId}`
 
 | Aspect | Contract |
 | --- | --- |
-| Headers | `X-CSRF-Token` required |
-| Success | `204` |
-| Errors | `401` · `403` · `404` · `409` (removing the last `SYS_ADMIN` 🟡 proposed guard) |
-| Rules | Audited (`R-04`) |
+| Access | `ADMIN` |
+| Headers | `Authorization: Bearer <jwt>` · `Content-Type: application/json` |
+| Path | `userId` (24-hex ObjectId) |
+| Body | `{ "role": "PASSENGER" | "OPERATOR" | "ADMIN" }` |
+| Success | `200` → `{ user: AdminUser }` |
+| Errors | `400 VALIDATION_FAILED` · `401 UNAUTHENTICATED` · `401 TOKEN_INVALID` · `403 FORBIDDEN` · `403 SELF_ROLE_CHANGE_FORBIDDEN` · `404 RESOURCE_NOT_FOUND` · `409 LAST_ADMIN_REQUIRED` · `500` |
+| Rules | The actor cannot change their own role. Removing the last administrator is rejected. The last-admin check and the update run in one transaction, serialised by a guard document so concurrent requests cannot both remove the final administrators. Role changes are not yet audited (see status note) |
+
+### EP-59 (proposed, not implemented)
+
+A future role-grant/revoke API (`POST/DELETE /api/v1/admin/users/{userId}/roles`) remains **proposed**. It is not implemented and must not be wired until the broader role matrix is approved.
 
 ---
 
@@ -1318,7 +1285,7 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 
 | Document section | OpenAPI tag | Notes |
 | --- | --- | --- |
-| §5 Authentication | `Auth` | Cookies are described; CSRF is a header parameter |
+| §5 Authentication | — (outside this OpenAPI document) | Better Auth endpoints are documented here for context; they are not part of the Express `/api/v1` contract |
 | §6 Stations | `Stations` | Public reads plus admin writes are split across tags |
 | §7 Search and availability | `Search` | `resultStatus` models `FR-108` |
 | §8 Holds | `Holds` | Idempotency header on create |
@@ -1328,9 +1295,9 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 | §12 Support | `Support` | Case queue, notes, assignment, manual refunds |
 | §13 Administration | `Admin` | Catalogue, composition, fares, sales, run cancellation |
 | §14 Reports and audit | `Reports`, `Audit` | Provisional shapes 🟡 `Q-17` |
-| §15 Users and roles | `Users` | Flagged: no FR |
+| §15 Users and roles | `Users` | EP-57 and EP-58 are implemented; EP-59 is proposed |
 
-**Specification metadata.** `openapi.yaml` is OpenAPI **3.1.0**, uses a relative server (`/`), and declares every path with the full `/api/v1` prefix so that it matches this document literally. Every one of the 59 operations also declares the shared `500 InternalError` response; the per-endpoint tables below omit it for brevity, since an unexpected defect can occur anywhere (§2.3).
+**Specification metadata.** `openapi.yaml` is OpenAPI **3.1.0**, uses a relative server (`/`), and declares every path with the full `/api/v1` prefix so that it matches this document literally. Every operation also declares the shared `500 InternalError` response; the per-endpoint tables below omit it for brevity, since an unexpected defect can occur anywhere (§2.3). Better Auth endpoints are intentionally excluded because they are served by the Next.js application, not the Express API.
 
 ---
 
@@ -1392,10 +1359,10 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 
 | ID | Decision | Affected endpoints or fields | Impact |
 | --- | --- | --- | --- |
-| `Q-08` | Guest booking vs mandatory account | EP-01, EP-05, EP-06, EP-11, EP-14, EP-17 | Removes or keeps six endpoints and the guest session model |
+| `Q-08` | Guest booking vs mandatory account | Better Auth sign-up and recovery, EP-11, EP-14, EP-17 | Removes or keeps guest booking; Better Auth account creation also depends on it |
 | `Q-28`, `Q-29` | Verification factor and secondary lookup identifiers | EP-17, EP-26 | `verification` parameter is a placeholder |
 | `Q-13` | What support may do directly; who approves refunds | EP-30, EP-32, EP-33, EP-34 | Roles on these endpoints are provisional |
-| `Q-32` | Separation of duties between Ops Admin and Finance | EP-32, EP-33, EP-58 | May require a second approver |
+| `Q-32` | Separation of duties between Ops Admin and Finance | EP-32, EP-33, EP-59 | May require a second approver |
 | `Q-20` | Auditor role required; audit visibility | EP-56 | Role set for audit reads |
 | `Q-17` | Reporting metrics, export format | EP-54, EP-55 | Response shape and `format` enum are provisional |
 | `Q-18` | Scale, latency, rate limits, page caps | §1.9, §1.12 | Numeric limits cannot be fixed |
@@ -1413,13 +1380,14 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 | `D-17` | Berth/seat preferences | EP-49 `seatType` | Enum values |
 | `D-25` | Post-booking changes | EP-18 | Endpoint currently always `422` |
 | `D-27`, `D-28`, `D-29` | Passenger categories, gender, identity | EP-14 `passengers[]` | Field presence |
-| `D-33` | Notification channels | EP-05 delivery | No notification API exists |
+| `D-33` | Notification channels | Better Auth recovery delivery | No notification API exists |
 | `D-37` | Cancellation cut-off | EP-23, EP-24 | Eligibility and `cutOffAt` |
 | `D-38` | Partial cancellation | EP-23, EP-24 | Whether `passengerIds` is honoured |
 | `D-39`, `D-40` | Fee schedule and rounding | EP-23, EP-24 | `feeMinor` computation |
 | `D-43` | Duplicate-booking block vs warning | EP-14 | `409` vs advisory notice |
 | `risk_level=1` | Manual review vs decline | EP-20, EP-22 | Whether initiation returns `reviewRequired` |
-| Password policy | Minimum length, breach-list check | EP-01, EP-06 | No approved policy exists |
+| Password policy | Minimum length, breach-list check | Better Auth sign-up and reset | No approved policy exists |
+| Admin role-change audit | Audit module not implemented | EP-58 | Role changes are not yet audited; `INV-14` remains open for this path |
 | Health endpoints | Liveness and readiness | — | Not specified in `docs/01`–`docs/05`; omitted rather than invented |
 | Run materialisation trigger | Manual vs automatic | EP-48 | `FR-1005` implies automatic; no admin endpoint defined |
 | Idempotency retention | How long keys are kept | §1.8 | ADR-0007 leaves the window open |
@@ -1432,7 +1400,7 @@ All administration endpoints require a session, `X-CSRF-Token` on mutation, and 
 
 1. **Approve the REST contract** and the error registry in §2.4 (ADR-0011).
 2. **Close the blocking decisions** in §18, starting with `Q-08` (guest vs account) and `D-15` (seat vs class), because each removes or duplicates endpoints.
-3. **Confirm the password policy** and the idempotency retention window.
+3. **Confirm the password policy used by Better Auth** and the idempotency retention window.
 4. **Register the IPN URL** with SSLCOMMERZ sandbox and confirm `product_profile` (ADR-0005).
 5. **Freeze `openapi.yaml` as the contract source**; generate client types from it rather than hand-writing them.
 6. **Only then** implement — no endpoint may be built while its decision is open.

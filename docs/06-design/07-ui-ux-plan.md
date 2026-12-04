@@ -982,9 +982,9 @@ Single light theme. Dark mode is 🟡 and requires a separate approval because i
 | API | `EP-01`–`EP-06` |
 | Requirements | `FR-901`–`FR-905`, `NFR-305` |
 
-**Sign in.** Email, password, `Sign in`, `Forgot password?`, `Create an account`. One generic failure message for unknown email and wrong password (`INVALID_CREDENTIALS`). After 5 failures, a rate-limit message with the wait time.
+**Sign in.** Email, password, `Sign in`, `Forgot password?`, `Create an account`. Better Auth returns one generic failure message for unknown email and wrong password. After 5 failures, a rate-limit message with the wait time.
 
-**Register.** Email, password with a live policy checklist (🟡 policy undefined), full name, optional phone, and a data-use line. `409 RESOURCE_EXISTS` → "An account already exists for this email. Sign in instead." — this is the one place where enumeration is accepted, because registration inherently reveals it.
+**Register.** Email, password with a live policy checklist (🟡 policy undefined), full name, optional phone, and a data-use line. An "account already exists" response from Better Auth → "An account already exists for this email. Sign in instead." — this is the one place where enumeration is accepted, because registration inherently reveals it.
 
 **Forgot password.** Always the same success message: "If an account exists for that address, we've sent reset instructions." (`EP-05` returns `202` regardless).
 
@@ -1433,11 +1433,12 @@ The API returns `code` plus optional field errors (`docs/api/06` §2.4). The UI 
 | `MALFORMED_REQUEST` | 400 | Page banner | "We couldn't read that request." | `Reload` |
 | `IDEMPOTENCY_KEY_REQUIRED` | 400 | Dev-only | Never user-facing | Log defect |
 | `UNAUTHENTICATED` | 401 | Inline re-auth | "Sign in to continue." | Preserve URL |
-| `SESSION_EXPIRED` | 401 | Inline re-auth | "Your session ended for security." | Sign in |
-| `INVALID_CREDENTIALS` | 401 | Form | "Email or password is incorrect." | Retry |
-| `CSRF_TOKEN_INVALID` | 403 | Banner | "Your page expired. Refresh and try again." | Refresh |
+| `TOKEN_INVALID` | 401 | Inline re-auth | "Your session ended for security." | Sign in |
+| Better Auth sign-in error (e.g. `INVALID_EMAIL_OR_PASSWORD`) | 401 | Form | "Email or password is incorrect." | Retry |
 | `FORBIDDEN` | 403 | Page | "You don't have access to this." | Back to home |
 | `NOT_OWNER` | 403 | Page | "This booking belongs to another account." | My bookings |
+| `SELF_ROLE_CHANGE_FORBIDDEN` | 403 | Admin users dialog | "You cannot change your own role." | Dismiss |
+| `LAST_ADMIN_REQUIRED` | 409 | Admin users dialog | "At least one administrator must remain." | Choose another user |
 | `RESOURCE_NOT_FOUND` | 404 | Page | "We couldn't find that." | Search |
 | `NO_PAYMENT_ATTEMPT` | 404 | P-08 | "We don't have a payment for this booking yet." | Start payment |
 | `SEAT_UNAVAILABLE` | 409 | Dialog | "Those seats were just taken." | Re-select; affected seats named |
@@ -1514,7 +1515,7 @@ Polling starts on P-08 with 2 s intervals for the first 30 s, then 5 s to 90 s, 
 
 ### 8.8 Session expiry
 
-Sessions expire server-side (`FR-903`). On `401 SESSION_EXPIRED` the app preserves the current URL, shows an inline re-auth panel (not a redirect), and resumes the page after sign-in. A hold survives this because it is server-side; the countdown is re-synced afterwards.
+Better Auth sessions expire server-side (`FR-903`), and the short-lived JWT used for Express calls expires independently. On `401 TOKEN_INVALID` or `401 UNAUTHENTICATED` the app requests a fresh token; if the Better Auth session is still valid it retries once, otherwise it preserves the current URL, shows an inline re-auth panel (not a redirect), and resumes the page after sign-in. A hold survives this because it is server-side; the countdown is re-synced afterwards.
 
 ### 8.9 Offline and retry
 

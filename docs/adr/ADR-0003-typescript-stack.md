@@ -1,15 +1,15 @@
-# ADR-0003: TypeScript Stack (Next.js + NestJS)
+# ADR-0003: TypeScript Stack (Next.js + Express)
 
 | Field | Value |
 | --- | --- |
-| Status | **Proposed — requires approval** |
+| Status | **Accepted** (confirmed 2026-12-04) |
 | Date | 2026-11-29 |
 | Deciders | Product Owner, Engineering Lead |
-| Related | `docs/04` §6 |
+| Related | `docs/04` §6, §9; ADR-0004 |
 
 ## Context
 
-The project requires readable, type-safe, reusable code (`AGENTS.md`), a maintainable modular backend, and a frontend capable of accessible, SEO-friendly search pages. The team benefits from a single language across the stack.
+The project requires readable, type-safe, reusable code (`AGENTS.md`), a maintainable modular backend, and a frontend capable of accessible, SEO-friendly search pages. The team benefits from a single language across the stack and has an existing Express codebase.
 
 ## Decision
 
@@ -18,46 +18,39 @@ Use **TypeScript end-to-end**:
 | Layer | Choice |
 | --- | --- |
 | Frontend | Next.js (React) with TypeScript |
-| Backend | NestJS with TypeScript |
-| Validation | Zod schemas shared between client and server |
+| Backend | Express 5 with TypeScript |
+| Authentication | Better Auth in the Next.js application; JWT Bearer verification in Express (ADR-0004) |
+| Validation | Zod schemas at each application boundary |
 | Data access | Official MongoDB Node.js driver; no ORM |
 | Testing | Vitest, Supertest, Testcontainers (MongoDB replica set) |
 
-Next.js is used **as a frontend only**; it must not host business logic or bypass the API.
+Next.js is used **as a frontend only**. It hosts the Better Auth endpoints and renders the UI; it must not host booking, inventory, payment, or administration business logic and must not bypass the Express API.
 
-**No ORM.** The inventory critical path depends on explicit multi-document transactions, conditional `findOneAndUpdate` filters, and partial unique indexes. An ORM would obscure exactly the semantics that make `INV-04` correct. Repositories wrap the driver and return domain types; Zod validates at the boundary and MongoDB `$jsonSchema` validates at rest.
+Express follows the repository's existing `api/src/modules/<module>/` convention: `route` → `controller` → `service` → `model`. Modules expose application services; other modules never query another module's collections directly.
+
+**No ORM.** The inventory critical path depends on explicit multi-document transactions, conditional `findOneAndUpdate` filters, and partial unique indexes. An ORM would obscure those semantics.
 
 ## Consequences
 
 ### Positive
 
-- One language reduces context switching and enables shared types.
-- NestJS enforces modular structure, dependency injection, guards, and validation.
-- Zod provides a single validation source of truth.
-- The native driver exposes transactions, indexes, and update operators directly.
-- Large ecosystem and hiring pool.
+- One language, one type system, and one package manager style across both applications.
+- Express is already the implemented backend and keeps the operational footprint small.
+- The official MongoDB driver exposes transactions and index behaviour directly.
+- Better Auth removes bespoke credential and session code from the frontend.
 
 ### Negative
 
-- Node.js is weaker for CPU-bound workloads (not relevant here).
-- NestJS introduces abstraction and a learning curve.
-- Without an ORM, mapping and query code is explicit and must be disciplined.
-
-### Risks
-
-- **Framework lock-in.** Mitigation: domain logic is framework-agnostic; NestJS is an adapter layer.
-- **Driver misuse.** Mitigation: repository layer, code review, and integration tests against a real replica set.
+- Express provides fewer framework-level guardrails than NestJS; module boundaries must be enforced by convention and review.
+- Two deployables must agree on the public API contract and the JWT trust configuration.
+- Type sharing across applications is manual until a shared package is approved.
 
 ## Alternatives considered
 
-| Alternative | Reason rejected |
-| --- | --- |
-| Python (FastAPI + React) | Strong, but splits languages and weakens end-to-end type safety. |
-| Java (Spring Boot) | Excellent transactions, but heavier iteration and more ceremony for this team size. |
-| Go backend | Fast, but weaker domain/ORM ergonomics and more boilerplate. |
-| Vite SPA frontend | Simpler, but weaker first paint and SEO for public search pages. |
-| Prisma / Mongoose ORM | Hides transaction and index semantics on the inventory path; rejected. |
+- **NestJS** — stronger built-in modularity and dependency injection, but the implemented backend is Express and migrating would add abstraction without a current requirement.
+- **Vite SPA** — simpler client build, but weaker first paint and SEO for public search pages.
+- **Separate authentication service** — unnecessary for the current scale; Better Auth already runs beside the frontend.
 
-## Approval required
+## Approval
 
-Confirm the stack, and separately confirm the native-driver (no ORM) decision.
+Accepted and binding. Any change to the language, frontend framework, backend framework, or authentication boundary requires a superseding ADR.

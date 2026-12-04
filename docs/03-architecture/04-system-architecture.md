@@ -4,15 +4,15 @@
 | --- | --- |
 | Document | System Architecture |
 | Project | Railway Ticket Booking System |
-| Stage | 04 — Architecture (pre-implementation) |
-| Status | **Proposed — requires approval** (MongoDB and hold policy accepted) |
+| Stage | 04 — Architecture |
+| Status | **Confirmed stack** (ADR-0003, ADR-0004 Accepted); remaining decisions **Proposed** |
 | Inputs | `AGENTS.md`, `docs/01`, `docs/02`, `docs/03`, official SSLCOMMERZ developer documentation |
 | Audience | Product owner, engineering, security, operations |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-12-04 |
 
-> **Status note.** This document defines *how* the system will be built. It selects technologies, so every selection is recorded as an ADR in `docs/adr/` and listed in §18 for explicit approval. Nothing here is implemented.
+> **Status note.** This document defines *how* the system is built. The confirmed stack is a **Next.js/TypeScript frontend**, **Better Auth** for authentication, an **Express 5/TypeScript API**, **JWT Bearer** verification in Express, and the **official MongoDB Node.js driver**. The admin dashboard and user management are implemented; the booking, inventory, payment, refund, and worker modules remain planned. Every selection is recorded as an ADR in `docs/adr/` and listed in §18.
 >
-> **Accepted decisions.** MongoDB as the primary datastore (ADR-0013), a 10-minute hold with no extension (ADR-0015), and manual refunds on hold-expiry conflict (ADR-0015). Everything else remains **Proposed**.
+> **Accepted decisions.** The TypeScript stack (ADR-0003), Better Auth + JWT authentication (ADR-0004), MongoDB as the primary datastore (ADR-0013), a 10-minute hold with no extension (ADR-0015), and manual refunds on hold-expiry conflict (ADR-0015). Everything else remains **Proposed**.
 >
 > Business policy values (fees, cut-offs, quotas) remain open from `docs/01`/`docs/03`. The architecture is deliberately **policy-agnostic**: those values are configuration, never code.
 
@@ -115,7 +115,8 @@ flowchart LR
 
 **Trust boundaries**
 
-- Browser ↔ API: untrusted input, authenticated session.
+- Browser ↔ Next.js/Better Auth: untrusted input; authentication and session cookie are handled by Better Auth.
+- Browser ↔ Express API: untrusted input; every authenticated request carries a JWT that Express verifies independently.
 - API ↔ SSLCOMMERZ: server-to-server, sandbox only.
 - SSLCOMMERZ IPN → API: untrusted payload, must be validated server-side.
 
@@ -132,8 +133,8 @@ flowchart TB
     LB[Reverse Proxy / TLS 1.2+]
   end
   subgraph App["Application Tier (stateless)"]
-    FE[Next.js Frontend]
-    API[NestJS API]
+    FE[Next.js Frontend + Better Auth]
+    API[Express API]
     WK[Worker]
   end
   subgraph Data
@@ -160,8 +161,8 @@ flowchart TB
 
 | Container | Responsibility |
 | --- | --- |
-| **Frontend** | Presentation, client-side validation, session-aware routing. No business rules. |
-| **API** | All domain logic, authorization, transactions, payment orchestration. |
+| **Frontend** | Presentation, client-side validation, Better Auth endpoints, obtaining the JWT, and session-aware routing. No business rules. |
+| **API** | All domain logic, JWT verification, role authorization, transactions, payment orchestration. |
 | **Worker** | Hold expiry, notifications, reconciliation, refund polling. Shares the domain codebase. |
 | **MongoDB replica set** | System of record: catalogue, inventory, bookings, payments, audit. |
 | **Object Storage** | Ticket artefacts (if PDF delivery is approved). |
@@ -175,14 +176,16 @@ flowchart TB
 **Owns**
 
 - Rendering search, results, seat selection, passenger forms, checkout, booking management, admin and support consoles.
+- Hosting the Better Auth endpoints and obtaining a short-lived JWT for API calls. Better Auth owns credentials and session storage.
 - Client-side form validation for *usability only* — never as the sole gate.
 - Accessibility (`NFR-501`, `NFR-502`) and clear error presentation (`NFR-503`).
-- Session-aware navigation and route protection (UX only; server enforces).
+- Session-aware navigation and route protection (UX only; the Express API enforces authorization).
 - Displaying day offsets and station-local times (`NFR-504`).
 
 **Must not own**
 
-- Price computation, availability decisions, seat allocation, authorization, payment confirmation.
+- Price computation, availability decisions, seat allocation, role authorization, payment confirmation.
+- User administration, role updates, or any other sensitive operation that belongs in Express.
 - Any secret or gateway credential.
 
 **Rendering choice:** server-side rendering for public search pages (SEO, first paint); client rendering for authenticated flows. **No business logic in frontend server components** — they call the API like any client.
@@ -193,7 +196,7 @@ flowchart TB
 
 | Module | Responsibility | Key invariants |
 | --- | --- | --- |
-| **Identity & Access** | Registration, sessions, roles, permissions | `R-01`, `NFR-303` |
+| **Identity & Access** | JWT verification, role authorization, user administration (owned by Better Auth where applicable) | `R-01`, `NFR-303` |
 | **Catalogue** | Stations, trains, routes, schedules, coach composition | `BR-2.x`, `BR-5.x` |
 | **Inventory** | Runs, segment locks, holds, availability | `INV-04`, `INV-06`, `INV-12` |
 | **Booking** | Booking aggregate, passengers, lifecycle | `INV-05`, `INV-07`, `INV-08` |
@@ -235,7 +238,7 @@ Type safety · ecosystem maturity · transactional fit · operational simplicity
 | Layer | Recommended | Alternatives | Trade-off |
 | --- | --- | --- | --- |
 | Frontend | **Next.js (React, TypeScript)** | Vite SPA | SSR helps search SEO; SPA is simpler but weaker first paint |
-| Backend | **NestJS (TypeScript)** | Fastify + custom modules; Express | NestJS enforces modularity, DI, guards, validation, OpenAPI; more abstraction |
+| Backend | **Express 5 (TypeScript)** | NestJS; Fastify + custom modules | Existing codebase and small operational footprint; module boundaries enforced by the `route`/`controller`/`service`/`model` convention. NestJS adds framework structure but no current requirement |
 | Data access | **Official MongoDB Node.js driver** | Mongoose, Prisma | The driver exposes transactions and index semantics directly; no ORM hides the critical path |
 | Validation | **Zod** (shared schemas) + MongoDB `$jsonSchema` | class-validator | Zod at the boundary; `$jsonSchema` at rest |
 | Testing | **Vitest + Supertest + Testcontainers** | Jest | Fast, real MongoDB replica set in tests |
@@ -322,32 +325,38 @@ This is a **storage-level** guarantee, not a read-then-write check. It reproduce
 
 ## 9. Authentication and authorization
 
-### 9.1 Authentication: server-side sessions
+### 9.1 Authentication: Better Auth and JWT
 
 | Aspect | Decision |
 | --- | --- |
-| Mechanism | Opaque session token in `HttpOnly`, `Secure`, `SameSite=Lax` cookie |
-| Storage | `sessions` collection in MongoDB (Redis later if needed) |
-| Password hashing | Argon2id with tuned parameters |
-| Session lifetime | Short idle timeout + absolute maximum (values configurable) |
-| Revocation | Immediate, server-side |
-| CSRF | `SameSite` plus double-submit token on state-changing requests |
-| Rate limiting | Login, registration, password reset, payment initiation |
-| Admin MFA | TOTP recommended for admin roles (approval required) |
+| Identity provider | **Better Auth**, mounted in the Next.js application at `/api/auth/*` |
+| Credentials and sessions | Owned by Better Auth; stored in its MongoDB collections (`user`, `session`, `account`, `verification`) |
+| Token | Short-lived JWT issued by the Better Auth JWT plugin, signed with an asymmetric key pair (default **EdDSA/Ed25519**) |
+| Public keys | Better Auth JWKS endpoint at `/api/auth/jwks`; keys cached by Express |
+| Transmission | `Authorization: Bearer <token>` from the frontend to Express |
+| Verification | Express verifies signature, `iss`, `aud`, `exp` and `nbf` independently; no shared secret and no per-request call to Better Auth |
+| Token lifetime | 15 minutes by default; configurable in the JWT plugin |
+| Revocation | Better Auth revokes the session immediately; an already-issued token remains valid only until it expires |
+| CSRF | Express is Bearer-only and does not accept the session cookie, so cookie CSRF does not apply to its endpoints. Better Auth handles its own same-origin cookie protections |
+| Rate limiting | Better Auth endpoints and the Express API authenticate/limit independently; payment initiation is limited at the API |
+| Admin MFA | TOTP remains a proposed enhancement (approval required) |
 
-**Why sessions over JWT:** revocation is immediate, no token bloat, no client-side trust, and the frontend and API share a trust domain. JWT's stateless benefit is irrelevant at this scale and actively harms logout/compromise handling.
+**Why Better Auth + JWT:** authentication is implemented once in a maintained library, Express verifies tokens without session storage or a network hop, and asymmetric keys avoid sharing a signing secret. The trade-off is that revocation is bounded by the short token lifetime rather than being immediate for every outstanding token. The full decision and rejected alternatives are in **ADR-0004**.
+
+> **Implementation status.** The admin dashboard and user management are implemented. Better Auth is configured in `web/src/lib/auth.ts`; Express verification and the admin user endpoints live in `api/src/`. Booking, payment, refund, and worker modules remain planned.
 
 ### 9.2 Authorization
 
-- **RBAC** for coarse capabilities (role → permission), enforced by guards.
+- **RBAC** for coarse capabilities (role → permission), enforced by Express middleware after JWT verification.
 - **Ownership checks** in the application layer for passenger resources (`R-01`).
 - **Deny by default** (`NFR-303`).
 - **Separation of duties** where approved (`R-03`).
+- The implemented roles are `PASSENGER`, `OPERATOR`, and `ADMIN`; the broader role matrix in `docs/02` is proposed.
 - Every privileged action emits an audit record (`INV-14`).
 
 ```mermaid
 flowchart LR
-  REQ[Request] --> AUTHN{Valid session?}
+  REQ[Request] --> AUTHN{Valid JWT?}
   AUTHN -- no --> R401[401]
   AUTHN -- yes --> RBAC{Role has permission?}
   RBAC -- no --> R403[403]
@@ -631,7 +640,7 @@ This is the accepted failure path (ADR-0015):
 | Class | Examples | HTTP | Client behaviour |
 | --- | --- | --- | --- |
 | Validation | Missing field, invalid date | 400 | Fix input |
-| Authentication | No/expired session | 401 | Sign in |
+| Authentication | Missing, invalid, or expired token | 401 | Sign in or refresh the token |
 | Authorization | Wrong role/owner | 403 | No retry |
 | Not found | Unknown booking | 404 | No retry |
 | Conflict | Seat taken, duplicate | 409 | Re-select |
@@ -701,7 +710,7 @@ RFC 9457 Problem Details: `type`, `title`, `status`, `detail`, `instance`, plus 
 | Long work | Offloaded to worker (notifications, reconciliation, refunds) |
 | Reporting | Read model / aggregation pipelines on a secondary |
 | Large collections | TTL/archival for locks of completed runs; time-based archival for audit |
-| Abuse | Rate limiting per session/IP; hold caps |
+| Abuse | Rate limiting per principal/IP; hold caps |
 | Peak sales | Load shedding with `503` + `Retry-After`; protect the primary |
 
 **Explicit non-goal:** premature sharding. Replica-set reads and archival cover the expected scale; sharding is revisited only if `Q-18` demands it.
@@ -754,9 +763,10 @@ lint → typecheck → unit → integration (real MongoDB replica set) → build
 
 | Threat | Control |
 | --- | --- |
-| Credential theft | Argon2id, rate limiting, session revocation, optional MFA |
-| Session hijack | HttpOnly/Secure/SameSite, short idle timeout, rotation |
-| CSRF | SameSite + double-submit token |
+| Credential theft | Better Auth password hashing, rate limiting, session revocation, optional MFA |
+| Session hijack | Better Auth `HttpOnly`/`Secure`/`SameSite` session cookie; short-lived JWT; HTTPS only |
+| Token theft or replay | Short JWT lifetime, signature and issuer/audience verification, no token logging or URL exposure |
+| CSRF | Better Auth same-origin cookie protections; Express accepts Bearer tokens only, not cookies |
 | Injection | Parameterised query objects, schema validation, no string-built filters |
 | IDOR | Ownership checks, unguessable references |
 | Payment tampering | Server-side validation, amount/currency comparison |
@@ -790,9 +800,9 @@ lint → typecheck → unit → integration (real MongoDB replica set) → build
 | --- | --- | --- | --- | --- |
 | 1 | Architecture style | Modular monolith | Proposed | Major redesign |
 | 2 | Primary database | **MongoDB 7+ replica set** | **Accepted** | Major redesign |
-| 3 | Language/stack | TypeScript (Next.js + NestJS) | Proposed | Major |
+| 3 | Language/stack | TypeScript (Next.js + Express) | **Accepted** (ADR-0003) | Major |
 | 4 | Data access | Official MongoDB driver, no ORM | Proposed | Moderate |
-| 5 | Authentication | Server-side sessions | Proposed | Moderate |
+| 5 | Authentication | Better Auth + JWT Bearer verification | **Accepted** (ADR-0004) | Moderate |
 | 6 | Payment gateway | SSLCOMMERZ sandbox | Proposed | Moderate (adapter isolates) |
 | 7 | Inventory guarantee | Segment locks + partial unique index | Proposed | Moderate |
 | 8 | Holds | 10-minute TTL, no extension | **Accepted** | Moderate |
@@ -806,6 +816,8 @@ lint → typecheck → unit → integration (real MongoDB replica set) → build
 | 16 | Hosting target | To be selected | Open | Moderate |
 | 17 | Ticket artefact | On-screen + email; PDF optional | Proposed | Low |
 
+> **Implemented now:** the admin dashboard and Admin User Management (list, search, role update, self-role block, last-admin guard) run in Express behind JWT verification. Next.js no longer exposes sensitive admin user APIs.
+
 ---
 
 ## 19. ADR index
@@ -814,8 +826,8 @@ lint → typecheck → unit → integration (real MongoDB replica set) → build
 | --- | --- | --- |
 | [ADR-0001](../adr/ADR-0001-modular-monolith.md) | Modular monolith architecture | Proposed |
 | [ADR-0002](../adr/ADR-0002-postgresql-primary-datastore.md) | PostgreSQL as primary datastore | **Superseded** |
-| [ADR-0003](../adr/ADR-0003-typescript-stack.md) | TypeScript stack (Next.js + NestJS) | Proposed |
-| [ADR-0004](../adr/ADR-0004-session-authentication.md) | Server-side session authentication | Proposed |
+| [ADR-0003](../adr/ADR-0003-typescript-stack.md) | TypeScript stack (Next.js + Express) | **Accepted** |
+| [ADR-0004](../adr/ADR-0004-better-auth-jwt.md) | Authentication with Better Auth and JWT | **Accepted** |
 | [ADR-0005](../adr/ADR-0005-sslcommerz-sandbox-payments.md) | SSLCOMMERZ sandbox payment gateway | Proposed |
 | [ADR-0006](../adr/ADR-0006-segment-seat-inventory.md) | Segment-based seat inventory | **Superseded** |
 | [ADR-0007](../adr/ADR-0007-idempotency-strategy.md) | Idempotency and duplicate prevention | Proposed |

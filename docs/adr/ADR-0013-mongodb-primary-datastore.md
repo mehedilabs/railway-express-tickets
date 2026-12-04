@@ -34,6 +34,7 @@ Supporting decisions:
 4. **Money is stored as integer minor units** (`amountMinor`, int64) plus an ISO currency code, avoiding floating-point and Decimal128 arithmetic ambiguity.
 5. **Schema validation** is applied at two levels: MongoDB `$jsonSchema` validators for structural safety, and Zod at the application boundary for business validation.
 6. **Indexes are designed from named access patterns**, not speculatively.
+7. **Identity collections are owned by Better Auth.** The `user`, `session`, `account`, `verification`, and `jwks` collections are created and managed by Better Auth in the Next.js application. Express reads `user` for authorised administration (list, search, role update) and never writes passwords, sessions, or signing keys. See ADR-0004.
 
 ## Consequences
 

@@ -3,7 +3,7 @@ openapi: 3.1.0
 info:
   title: Railway Ticket Booking API
   version: 1.0.0
-  summary: Contract for the Railway Ticket Booking System (pre-implementation).
+  summary: Contract for the Railway Ticket Booking System.
   description: |
     REST contract for the Railway Ticket Booking System.
 
@@ -12,11 +12,12 @@ info:
     - Money is `amountMinor` (integer minor units, int64) plus an ISO-4217 `currency`.
     - Errors use RFC 9457 `application/problem+json` with a stable machine-readable `code`.
     - Collections use cursor pagination: `{ items, page }`.
-    - State-changing requests use the `Idempotency-Key` header where documented and the
-      `X-CSRF-Token` double-submit header for cookie-authenticated mutations.
+    - Authenticated requests use `Authorization: Bearer <jwt>` issued by Better Auth.
+    - State-changing requests use the `Idempotency-Key` header where documented.
 
-    Status: Proposed. Endpoints and fields that depend on undecided business rules are
-    marked `x-pending-decision` and listed in `docs/api/06-api-specification.md` section 18.
+    Status: Confirmed authentication (ADR-0003, ADR-0004); the remaining contract is
+    Proposed. Better Auth endpoints (`/api/auth/*`) are served by the Next.js application
+    and are intentionally excluded from this document.
   contact:
     name: Engineering Lead
   license:
@@ -30,8 +31,6 @@ servers:
 security: []
 
 tags:
-  - name: Auth
-    description: Registration, sessions, and credential recovery.
   - name: Stations
     description: Public station lookup.
   - name: Search
@@ -56,210 +55,6 @@ tags:
     description: User and role administration.
 
 paths:
-  /api/v1/auth/register:
-    post:
-      tags: [Auth]
-      operationId: registerAccount
-      summary: Create a passenger account
-      description: |
-        Creates a PASSENGER account. Exists only if account-based booking is approved
-        (Q-08). Password policy is not yet approved; the proposed default is at least
-        12 characters.
-      x-pending-decision: Q-08
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password, fullName]
-              properties:
-                email:
-                  type: string
-                  format: email
-                  maxLength: 254
-                password:
-                  type: string
-                  format: password
-                  minLength: 12
-                  maxLength: 256
-                fullName:
-                  type: string
-                  minLength: 1
-                  maxLength: 120
-                phone:
-                  type: string
-                  maxLength: 32
-      responses:
-        '201':
-          description: Account created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SessionInfo'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/auth/login:
-    post:
-      tags: [Auth]
-      operationId: login
-      summary: Start a session
-      description: |
-        Returns an opaque session cookie (`sid`) plus a `csrf` cookie. Failures are
-        deliberately generic to prevent user enumeration.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password]
-              properties:
-                email:
-                  type: string
-                  format: email
-                password:
-                  type: string
-                  format: password
-      responses:
-        '200':
-          description: Session established
-          headers:
-            Set-Cookie:
-              description: HttpOnly session cookie and CSRF cookie
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SessionInfo'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-
-  /api/v1/auth/logout:
-    post:
-      tags: [Auth]
-      operationId: logout
-      summary: End the current session
-      security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-      responses:
-        '204':
-          description: Session revoked
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/auth/session:
-    get:
-      tags: [Auth]
-      operationId: getSession
-      summary: Read the current session
-      security:
-        - cookieAuth: []
-      responses:
-        '200':
-          description: Current session
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SessionInfo'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/auth/password/forgot:
-    post:
-      tags: [Auth]
-      operationId: requestPasswordReset
-      summary: Request a password reset
-      description: Always returns 202 to avoid account enumeration.
-      x-pending-decision: Q-08
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email]
-              properties:
-                email:
-                  type: string
-                  format: email
-      responses:
-        '202':
-          description: Request accepted
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /api/v1/auth/password/reset:
-    post:
-      tags: [Auth]
-      operationId: resetPassword
-      summary: Consume a password reset token
-      x-pending-decision: Q-08
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [token, newPassword]
-              properties:
-                token:
-                  type: string
-                  minLength: 16
-                  maxLength: 256
-                newPassword:
-                  type: string
-                  format: password
-                  minLength: 12
-                  maxLength: 256
-      responses:
-        '204':
-          description: Password changed and sessions revoked
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /api/v1/stations:
     get:
       tags: [Stations]
@@ -466,10 +261,9 @@ paths:
         at all (INV-05, INV-12). The TTL is 600 seconds from creation and is never
         extended by payment (FR-308).
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -512,7 +306,7 @@ paths:
       operationId: getHold
       summary: Read a hold
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/HoldId'
       responses:
@@ -536,10 +330,9 @@ paths:
       summary: Release a hold
       description: Releasing an already released or expired hold is idempotent (204).
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/HoldId'
-        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
           description: Hold released
@@ -560,7 +353,7 @@ paths:
       operationId: listMyBookings
       summary: List the caller's bookings
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: status
           in: query
@@ -623,10 +416,9 @@ paths:
         Creates the booking in PENDING_PAYMENT. Passenger count must equal the held seat
         count (FR-405). The amount is computed server-side and snapshotted.
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -710,7 +502,7 @@ paths:
       operationId: getBooking
       summary: Read one booking
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
       responses:
@@ -738,10 +530,9 @@ paths:
         failure or a 404.
       x-pending-decision: D-25
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -777,7 +568,7 @@ paths:
       operationId: listTickets
       summary: List tickets for a booking
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
       responses:
@@ -814,11 +605,10 @@ paths:
         amount, currency, and callback URLs are server-side only. The hold is not
         extended (FR-308).
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: false
         content:
@@ -855,7 +645,7 @@ paths:
       operationId: getPayment
       summary: Read the latest payment attempt
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
       responses:
@@ -934,10 +724,9 @@ paths:
         cannot be cancelled, so the UI can explain the cut-off (FR-708).
       x-pending-decision: D-39
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: false
         content:
@@ -979,11 +768,10 @@ paths:
         creates one idempotent refund record (FR-705, FR-801, FR-807).
       x-pending-decision: D-38
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1018,7 +806,7 @@ paths:
       operationId: listBookingRefunds
       summary: List refunds for a booking
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
         - $ref: '#/components/parameters/Limit'
@@ -1056,7 +844,7 @@ paths:
         At least one identifier is required; a search with none returns
         400 IDENTIFIER_REQUIRED. Every lookup is audited.
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: reference
           in: query
@@ -1131,7 +919,7 @@ paths:
       operationId: supportGetBooking
       summary: Read the full booking view and timeline
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
       responses:
@@ -1156,7 +944,7 @@ paths:
       operationId: listReconciliationCases
       summary: List exception cases
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: status
           in: query
@@ -1232,7 +1020,7 @@ paths:
       operationId: getReconciliationCase
       summary: Read one exception case
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/CaseId'
       responses:
@@ -1258,10 +1046,9 @@ paths:
       summary: Assign an owner to a case
       x-pending-decision: Q-13
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/CaseId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1298,10 +1085,9 @@ paths:
       operationId: addReconciliationNote
       summary: Append a note to a case
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/CaseId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1341,10 +1127,9 @@ paths:
       summary: Approve or reject a refund
       x-pending-decision: Q-13
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RefundId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1390,11 +1175,10 @@ paths:
         without gateway confirmation.
       x-pending-decision: Q-13
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RefundId'
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1437,11 +1221,10 @@ paths:
       description: Requires a reason and produces an audit record.
       x-pending-decision: Q-13
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingId'
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1479,7 +1262,7 @@ paths:
       operationId: adminListStations
       summary: List stations for administration
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -1518,9 +1301,7 @@ paths:
       operationId: createStation
       summary: Create a station
       security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1558,10 +1339,9 @@ paths:
       summary: Update or deactivate a station
       description: There is no delete operation; stations are deactivated, never removed.
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/StationCode'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1594,7 +1374,7 @@ paths:
       operationId: adminListTrains
       summary: List trains
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -1633,9 +1413,7 @@ paths:
       operationId: createTrain
       summary: Create a train
       security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1666,10 +1444,9 @@ paths:
       operationId: updateTrain
       summary: Update a train
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TrainId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1711,7 +1488,7 @@ paths:
       operationId: adminListRoutes
       summary: List routes
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -1752,9 +1529,7 @@ paths:
       description: Stops must be contiguous from 0, reference active stations, and have non-decreasing distance.
       x-pending-decision: D-06
       security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1787,10 +1562,9 @@ paths:
       operationId: updateRoute
       summary: Update a route
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RouteId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1825,7 +1599,7 @@ paths:
       operationId: adminListSchedules
       summary: List schedules
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TrainIdQuery'
         - $ref: '#/components/parameters/RouteIdQuery'
@@ -1878,9 +1652,7 @@ paths:
       summary: Create a draft schedule
       x-pending-decision: D-08
       security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1914,10 +1686,9 @@ paths:
       summary: Update a draft schedule
       x-pending-decision: D-09
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/ScheduleId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1954,10 +1725,9 @@ paths:
       description: Overlapping validity for the same train is rejected with 409 SCHEDULE_OVERLAP.
       x-pending-decision: D-09
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/ScheduleId'
-        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: Schedule published
@@ -1987,7 +1757,7 @@ paths:
         Runs are materialised automatically from a published schedule (FR-1005). No
         manual materialisation endpoint is specified.
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/ScheduleIdQuery'
         - name: serviceDateFrom
@@ -2044,10 +1814,9 @@ paths:
         confirmed occupancy.
       x-pending-decision: D-14
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RunId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2081,10 +1850,9 @@ paths:
       summary: Define fares for a run
       x-pending-decision: D-12
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RunId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2128,10 +1896,9 @@ paths:
       operationId: setRunSalesState
       summary: Open or close sales
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RunId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2168,11 +1935,10 @@ paths:
       description: Triggers the operator-cancellation refund path with a distinct reason code.
       x-pending-decision: D-13
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RunId'
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2211,7 +1977,7 @@ paths:
       operationId: getRunOccupancy
       summary: Read occupancy per segment and class
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RunId'
       responses:
@@ -2237,7 +2003,7 @@ paths:
       summary: Sales and occupancy report
       x-pending-decision: Q-17
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RunIdQuery'
         - name: serviceDateFrom
@@ -2296,7 +2062,7 @@ paths:
       summary: Export a sales report
       x-pending-decision: Q-17
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: serviceDateFrom
           in: query
@@ -2350,7 +2116,7 @@ paths:
       summary: Query the immutable audit trail
       x-pending-decision: Q-20
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: entityType
           in: query
@@ -2417,26 +2183,19 @@ paths:
     get:
       tags: [Users]
       operationId: listUsers
-      summary: List users
-      description: Included for the Sys Admin capability in docs/02 section 3; no FR covers it yet.
-      x-pending-decision: Q-20
+      summary: List or search users
+      description: |
+        Implemented in the Express API behind JWT verification. Returns at most 200 users.
+        Authentication fields are never returned.
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
-        - name: q
+        - name: query
           in: query
           required: false
           schema:
             type: string
-            maxLength: 120
-        - name: role
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/RoleCode'
-        - $ref: '#/components/parameters/StatusFilter'
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
+            maxLength: 100
       responses:
         '200':
           description: User collection
@@ -2444,16 +2203,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, page]
+                required: [users, truncated]
                 properties:
-                  items:
+                  users:
                     type: array
                     items:
-                      $ref: '#/components/schemas/User'
-                  page:
-                    $ref: '#/components/schemas/Page'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                      $ref: '#/components/schemas/AdminUser'
+                  truncated:
+                    type: boolean
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2461,34 +2218,40 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /api/v1/admin/users/{userId}/roles:
-    post:
+  /api/v1/admin/users/{userId}:
+    patch:
       tags: [Users]
-      operationId: grantRole
-      summary: Grant a role to a user
-      description: Role assignment is audited (R-04).
+      operationId: updateUserRole
+      summary: Update a user's role
+      description: |
+        Implemented in the Express API behind JWT verification. The actor cannot change
+        their own role, and the last administrator cannot be removed.
       security:
-        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/UserId'
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [roleCode]
+              required: [role]
+              additionalProperties: false
               properties:
-                roleCode:
-                  $ref: '#/components/schemas/RoleCode'
+                role:
+                  $ref: '#/components/schemas/AdminUserRole'
       responses:
-        '201':
-          description: Role granted
+        '200':
+          description: Role updated
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    $ref: '#/components/schemas/AdminUser'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2502,40 +2265,17 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /api/v1/admin/users/{userId}/roles/{roleCode}:
-    delete:
-      tags: [Users]
-      operationId: revokeRole
-      summary: Revoke a role from a user
-      security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/UserId'
-        - $ref: '#/components/parameters/RoleCodePath'
-        - $ref: '#/components/parameters/CsrfToken'
-      responses:
-        '204':
-          description: Role revoked
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
 
 components:
   securitySchemes:
-    cookieAuth:
-      type: apiKey
-      in: cookie
-      name: sid
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
       description: |
-        Opaque server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
-        Mutating requests additionally require the `X-CSRF-Token` header.
+        Short-lived JWT issued by Better Auth (`GET /api/auth/token`). Express verifies
+        the signature against the Better Auth JWKS endpoint and checks `iss`, `aud`,
+        and `exp`.
 
   parameters:
     IdempotencyKey:
@@ -2549,15 +2289,6 @@ components:
         type: string
         minLength: 16
         maxLength: 128
-    CsrfToken:
-      name: X-CSRF-Token
-      in: header
-      required: true
-      description: Double-submit CSRF token matching the `csrf` cookie.
-      schema:
-        type: string
-        minLength: 16
-        maxLength: 256
     Limit:
       name: limit
       in: query
@@ -2676,14 +2407,7 @@ components:
       required: true
       schema:
         type: string
-        minLength: 8
-        maxLength: 64
-    RoleCodePath:
-      name: roleCode
-      in: path
-      required: true
-      schema:
-        $ref: '#/components/schemas/RoleCode'
+        pattern: '^[a-fA-F0-9]{24}$'
     RunIdQuery:
       name: runId
       in: query
@@ -2743,7 +2467,7 @@ components:
                 code: DATE_IN_PAST
                 message: serviceDate must not be in the past.
     Unauthorized:
-      description: Missing, invalid, expired, or revoked session
+      description: Missing, malformed, invalid, or expired bearer token
       headers:
         X-Request-Id:
           $ref: '#/components/headers/XRequestId'
@@ -2752,7 +2476,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: Role, ownership, or CSRF failure
+      description: Role or ownership failure
       headers:
         X-Request-Id:
           $ref: '#/components/headers/XRequestId'
@@ -4239,53 +3963,25 @@ components:
         after:
           type: [object, "null"]
 
-    User:
+    AdminUser:
       type: object
-      required: [userId, email, fullName, status, roles, createdAt]
+      required: [id, name, email, image, role, createdAt]
       properties:
-        userId:
+        id:
+          type: string
+        name:
           type: string
         email:
           type: string
           format: email
-        fullName:
-          type: string
-        status:
-          type: string
-          enum: [ACTIVE, SUSPENDED, DELETED]
-        roles:
-          type: array
-          items:
-            $ref: '#/components/schemas/RoleCode'
+        image:
+          type: [string, "null"]
+        role:
+          $ref: '#/components/schemas/AdminUserRole'
         createdAt:
-          type: string
-          format: date-time
-        lastLoginAt:
           type: [string, "null"]
           format: date-time
 
-    SessionInfo:
-      type: object
-      required: [userId, email, fullName, roles, expiresAt]
-      properties:
-        userId:
-          type: string
-        email:
-          type: string
-          format: email
-        fullName:
-          type: string
-        roles:
-          type: array
-          items:
-            $ref: '#/components/schemas/RoleCode'
-        createdAt:
-          type: string
-          format: date-time
-        expiresAt:
-          type: string
-          format: date-time
-        idleExpiresAt:
-          type: string
-          format: date-time
-
+    AdminUserRole:
+      type: string
+      enum: [PASSENGER, OPERATOR, ADMIN]

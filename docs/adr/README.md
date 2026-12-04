@@ -19,8 +19,8 @@ All ADRs are **Proposed — requires approval** unless marked **Accepted** or **
 | --- | --- | --- |
 | [ADR-0001](ADR-0001-modular-monolith.md) | Modular monolith architecture | Proposed |
 | [ADR-0002](ADR-0002-postgresql-primary-datastore.md) | PostgreSQL as primary datastore | **Superseded by ADR-0013** |
-| [ADR-0003](ADR-0003-typescript-stack.md) | TypeScript stack (Next.js + NestJS) | Proposed |
-| [ADR-0004](ADR-0004-session-authentication.md) | Server-side session authentication | Proposed |
+| [ADR-0003](ADR-0003-typescript-stack.md) | TypeScript stack (Next.js + Express) | **Accepted** |
+| [ADR-0004](ADR-0004-better-auth-jwt.md) | Authentication with Better Auth and JWT | **Accepted** |
 | [ADR-0005](ADR-0005-sslcommerz-sandbox-payments.md) | SSLCOMMERZ sandbox payment gateway | Proposed |
 | [ADR-0006](ADR-0006-segment-seat-inventory.md) | Segment-based seat inventory | **Superseded by ADR-0014** |
 | [ADR-0007](ADR-0007-idempotency-strategy.md) | Idempotency and duplicate prevention | Proposed |

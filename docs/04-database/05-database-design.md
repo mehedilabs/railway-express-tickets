@@ -5,15 +5,17 @@
 | Document | Database Design |
 | Project | Railway Ticket Booking System |
 | Stage | 05 — Data model (pre-implementation) |
-| Status | **Proposed — requires approval** (MongoDB accepted) |
-| Technology | **MongoDB 7+ replica set** (ADR-0013) |
-| Inputs | `docs/01`, `docs/02`, `docs/03`, `docs/04`, ADR-0013, ADR-0014, ADR-0015 |
+| Status | MongoDB and Better Auth identity **Confirmed** (ADR-0013, ADR-0004); remaining schema **Proposed** |
+| Technology | **MongoDB 7+ replica set** (ADR-0013); identity collections owned by **Better Auth** (ADR-0004) |
+| Inputs | `docs/01`, `docs/02`, `docs/03`, `docs/04`, ADR-0004, ADR-0013, ADR-0014, ADR-0015 |
 | Audience | Engineering, DBA, QA |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-12-04 |
 
 > **Scope.** This document defines collections, document shapes, validators, indexes, relationships, and transaction boundaries. It contains **no application models, no ORM schema, and no migration files**.
 >
-> **Status.** MongoDB is an accepted decision (ADR-0013). The 10-minute hold and manual-refund policy are accepted (ADR-0015). Schema choices that depend on unresolved business decisions are flagged inline and consolidated in §19.
+> **Status.** MongoDB is an accepted decision (ADR-0013) and identity storage is owned by **Better Auth** (ADR-0004, Accepted). The 10-minute hold and manual-refund policy are accepted (ADR-0015). Business-domain schema choices that depend on unresolved decisions are flagged inline and consolidated in §19.
+>
+> **Identity boundary.** Better Auth creates and manages the `user`, `session`, `account`, `verification`, and `jwks` collections. Their exact field shape is defined by the installed Better Auth version and its MongoDB adapter; this document records the observed shape for reference but does not own or migrate it. The earlier proposed `users`, `roles`, `userRoles`, `sessions`, and `passwordResetTokens` collections are **not implemented** and must not be created.
 
 ---
 
@@ -83,11 +85,11 @@ MongoDB stores IEEE-754 doubles for JSON numbers. BDT amounts with two decimals 
 
 | Domain | Collection | Responsibility |
 | --- | --- | --- |
-| Identity | `users` | Account identity and status |
-| Identity | `roles` | Role catalogue |
-| Identity | `userRoles` | Role assignment |
-| Identity | `sessions` | Server-side sessions |
-| Identity | `passwordResetTokens` | Recovery tokens |
+| Identity | `user` | Account identity, `role`, and profile — owned by Better Auth |
+| Identity | `session` | Better Auth sessions — owned by Better Auth |
+| Identity | `account` | Credential and social-provider accounts — owned by Better Auth |
+| Identity | `verification` | Verification and password-recovery tokens — owned by Better Auth |
+| Identity | `jwks` | JWT signing keys — owned by the Better Auth JWT plugin |
 | Catalogue | `stations` | Physical stations |
 | Catalogue | `trains` | Commercial train identity |
 | Catalogue | `routes` | Ordered stop sequence (embedded) |
@@ -116,73 +118,94 @@ MongoDB stores IEEE-754 doubles for JSON numbers. BDT amounts with two decimals 
 
 ## 3. Identity and access
 
-### 3.1 `users`
+> **Ownership.** Every collection in §3.1–§3.5 is created and migrated by **Better Auth** through its MongoDB adapter (ADR-0004). The application reads and writes only through Better Auth APIs or, where explicitly required, through narrow projections of the `user` collection. The shapes below reflect the installed Better Auth version and are recorded for operational understanding, not as a schema this project migrates. The adapter maps Better Auth's logical `id` to MongoDB `_id` and uses `ObjectId` by default.
+>
+> **No custom identity tables.** The previously proposed `users`, `roles`, `userRoles`, `sessions`, and `passwordResetTokens` collections are retired. Roles are a single `role` field on `user`, not a separate catalogue, and password hashing, sessions, recovery tokens, and JWT keys are entirely Better Auth-owned.
+
+### 3.1 `user` (Better Auth)
 
 | Field | Type | Constraints | Notes |
 | --- | --- | --- | --- |
-| `_id` | ObjectId | PK | |
-| `email` | string | required, unique, lowercase | Validated by Zod |
-| `passwordHash` | string | required | Argon2id |
-| `fullName` | string | required, 1–120 chars | |
-| `phone` | string | optional | E.164 recommended |
-| `status` | string | enum `ACTIVE`,`SUSPENDED`,`DELETED` | Default `ACTIVE` |
-| `emailVerifiedAt` | Date | optional | |
-| `lastLoginAt` | Date | optional | |
+| `_id` | ObjectId | PK | Better Auth `id`; exposed as a 24-hex string |
+| `name` | string | required | Display name |
+| `email` | string | required, unique, lowercase | Better Auth normalises case |
+| `emailVerified` | boolean | default `false` | |
+| `image` | string \| null | optional | Avatar URL |
+| `role` | string | enum `PASSENGER`,`OPERATOR`,`ADMIN`, default `PASSENGER` | Application additional field; `input: false`, so clients cannot set it |
 | `createdAt` | Date | required | |
 | `updatedAt` | Date | required | |
 
-**Index:** `{ email: 1 }` unique.
+**Index:** `{ email: 1 }` unique (created by Better Auth).
 
-### 3.2 `roles` and `userRoles`
-
-`roles`:
-
-| Field | Type | Constraints |
-| --- | --- | --- |
-| `_id` | string | `PASSENGER`, `SUPPORT`, `OPS_ADMIN`, `FINANCE`, `SYS_ADMIN`, `AUDITOR` |
-| `name` | string | required |
-| `description` | string | optional |
-
-`userRoles`:
-
-| Field | Type | Constraints |
-| --- | --- | --- |
-| `_id` | ObjectId | PK |
-| `userId` | ObjectId | required, references `users` |
-| `roleCode` | string | required, references `roles._id` |
-| `grantedAt` | Date | required |
-| `grantedBy` | ObjectId | optional, references `users` |
-
-**Index:** `{ userId: 1, roleCode: 1 }` unique.
-
-### 3.3 `sessions`
+### 3.2 `session` (Better Auth)
 
 | Field | Type | Constraints | Notes |
 | --- | --- | --- | --- |
 | `_id` | ObjectId | PK | |
-| `userId` | ObjectId | required | |
-| `tokenHash` | string | required, unique | Never store the raw token |
+| `userId` | ObjectId | required, references `user._id` | |
+| `token` | string | required, unique | Better Auth session token; never logged or returned by the Express API |
+| `expiresAt` | Date | required, > `createdAt` | Configured session lifetime (7 days in `web/src/lib/auth.ts`) |
+| `ipAddress` | string \| null | optional | |
+| `userAgent` | string \| null | optional | |
 | `createdAt` | Date | required | |
-| `lastSeenAt` | Date | required | |
-| `expiresAt` | Date | required, > `createdAt` | TTL cleanup |
-| `revokedAt` | Date | optional | |
-| `ip` | string | optional | |
-| `userAgent` | string | optional | |
+| `updatedAt` | Date | required | |
 
-**Indexes:** `{ tokenHash: 1 }` unique; `{ userId: 1, revokedAt: 1 }`; `{ expiresAt: 1 }` TTL with `expireAfterSeconds: 0`.
+**Indexes:** Better Auth-managed; at minimum `{ token: 1 }` unique and a `userId` lookup index.
 
-### 3.4 `passwordResetTokens`
+### 3.3 `account` (Better Auth)
+
+Credential and social-provider accounts. The password for email/password sign-in lives here, hashed by Better Auth; it is never read by the Express API.
+
+| Field | Type | Constraints | Notes |
+| --- | --- | --- | --- |
+| `_id` | ObjectId | PK | |
+| `userId` | ObjectId | required, references `user._id` | |
+| `providerId` | string | required | `credential`, `google`, … |
+| `accountId` | string | required | Provider account identifier |
+| `password` | string \| null | optional | Better Auth-managed hash; credential provider only |
+| `accessToken` / `refreshToken` / `idToken` | string \| null | optional | Social providers only |
+| `accessTokenExpiresAt` / `refreshTokenExpiresAt` | Date \| null | optional | |
+| `scope` | string \| null | optional | Comma-separated granted scopes |
+| `createdAt` / `updatedAt` | Date | required | |
+
+**Index:** Better Auth-managed unique provider/account pair.
+
+### 3.4 `verification` (Better Auth)
+
+Verification and password-recovery tokens. A single collection covers email verification, password reset, and other short-lived values.
 
 | Field | Type | Constraints |
 | --- | --- | --- |
 | `_id` | ObjectId | PK |
-| `userId` | ObjectId | required |
-| `tokenHash` | string | required, unique |
-| `createdAt` | Date | required |
+| `identifier` | string | required |
+| `value` | string | required |
 | `expiresAt` | Date | required |
-| `usedAt` | Date | optional |
+| `createdAt` / `updatedAt` | Date | required |
 
-**Indexes:** `{ tokenHash: 1 }` unique; `{ expiresAt: 1 }` TTL.
+### 3.5 `jwks` (Better Auth JWT plugin)
+
+Signing keys generated by the Better Auth JWT plugin. The public half is published at `/api/auth/jwks`; the private half never leaves the database and is never returned by any API.
+
+| Field | Type | Constraints | Notes |
+| --- | --- | --- | --- |
+| `_id` | ObjectId | PK | |
+| `publicKey` | string | required | JWK JSON |
+| `privateKey` | string | required | JWK JSON; secret |
+| `alg` | string \| null | optional | Default `EdDSA` |
+| `crv` | string \| null | optional | Default `Ed25519` |
+| `createdAt` | Date | required | |
+| `expiresAt` | Date \| null | optional | Retired keys are filtered out of the live set |
+
+### 3.6 `systemGuards` (application-owned)
+
+A single-document write lock used to serialise sensitive administration checks that span documents. It is not an identity store.
+
+| Field | Type | Constraints | Notes |
+| --- | --- | --- | --- |
+| `_id` | string | PK | Guard name, e.g. `adminRole` |
+| `updatedAt` | Date | required | Touched inside the transaction that performs the guarded change |
+
+The Admin User Management role update opens a transaction, writes this guard document, counts remaining administrators, and updates the target user. Concurrent demotions therefore serialise on the guard document and cannot both observe a safe count. The guard is created lazily; it does not need seeding.
 
 ---
 
@@ -665,14 +688,12 @@ db.seatLocks.createIndex(
 
 ## 9. Document relationship diagram
 
-MongoDB has no foreign keys. The lines below are **logical references** enforced by application services and the integrity job.
+MongoDB has no foreign keys. The lines below are **logical references** enforced by application services and the integrity job. `USER`, `SESSION`, and `ACCOUNT` are the Better Auth-owned collections; the application references `USER._id` but does not own those documents.
 
 ```mermaid
 erDiagram
-    USERS ||--o{ SESSIONS : authenticates
-    USERS ||--o{ USER_ROLES : holds
-    ROLES ||--o{ USER_ROLES : granted_to
-    USERS ||--o{ PASSWORD_RESET_TOKENS : requests
+    USER ||--o{ SESSION : authenticates
+    USER ||--o{ ACCOUNT : has
 
     STATIONS ||--o{ ROUTES : appears_in
     ROUTES ||--o{ SCHEDULES : used_by
@@ -682,12 +703,12 @@ erDiagram
     TRAVEL_CLASSES ||--o{ FARES : applies_to
 
     RUNS ||--o{ HOLDS : held_on
-    USERS ||--o{ HOLDS : creates
+    USER ||--o{ HOLDS : creates
     HOLDS ||--o{ SEAT_LOCKS : reserves
     RUNS ||--o{ SEAT_LOCKS : on_run
     BOOKINGS ||--o{ SEAT_LOCKS : confirms
 
-    USERS ||--o{ BOOKINGS : makes
+    USER ||--o{ BOOKINGS : makes
     RUNS ||--o{ BOOKINGS : booked_on
     HOLDS ||--o| BOOKINGS : converts_to
     BOOKINGS ||--o{ BOOKING_STATUS_HISTORY : transitions
@@ -700,8 +721,8 @@ erDiagram
     BOOKINGS ||--o{ RECONCILIATION_CASES : raises
     REFUNDS ||--o| RECONCILIATION_CASES : resolves
 
-    USERS ||--o{ AUDIT_LOG : acts
-    USERS ||--o{ NOTIFICATIONS : receives
+    USER ||--o{ AUDIT_LOG : acts
+    USER ||--o{ NOTIFICATIONS : receives
 ```
 
 ```mermaid
@@ -891,10 +912,11 @@ This handles both expiry cases:
 
 | Collection | Index | Type | Rationale |
 | --- | --- | --- | --- |
-| `users` | `{ email: 1 }` | Unique | Login |
-| `sessions` | `{ tokenHash: 1 }` | Unique | Authentication |
-| `sessions` | `{ expiresAt: 1 }` | TTL | Cleanup |
-| `sessions` | `{ userId: 1, revokedAt: 1 }` | Compound | Active sessions |
+| `user` | `{ email: 1 }` | Unique | Better Auth-managed; login |
+| `session` | `{ token: 1 }` | Unique | Better Auth-managed; session lookup |
+| `session` | `{ userId: 1 }` | Compound | Better Auth-managed; revoke by user |
+| `account` | `{ providerId: 1, accountId: 1 }` | Unique | Better Auth-managed; provider link |
+| `systemGuards` | `{ _id: 1 }` | Default | Last-admin serialisation |
 | `stations` | `{ _id: 1 }` | Default | Code lookup |
 | `trains` | `{ code: 1 }` | Unique | Train lookup |
 | `routes` | `{ code: 1 }` | Unique | Route lookup |
@@ -951,9 +973,9 @@ This handles both expiry cases:
 
 | Constraint | Collection | Definition |
 | --- | --- | --- |
-| User email | `users` | `{ email: 1 }` unique |
-| Session token | `sessions` | `{ tokenHash: 1 }` unique |
-| Role assignment | `userRoles` | `{ userId: 1, roleCode: 1 }` unique |
+| User email | `user` | `{ email: 1 }` unique (Better Auth-managed) |
+| Session token | `session` | `{ token: 1 }` unique (Better Auth-managed) |
+| Provider account | `account` | `{ providerId: 1, accountId: 1 }` unique (Better Auth-managed) |
 | Station code | `stations` | `_id` (natural key) |
 | Train code | `trains` | `{ code: 1 }` unique |
 | Route code | `routes` | `{ code: 1 }` unique |
@@ -985,6 +1007,7 @@ This handles both expiry cases:
 | TX-06 | Publish schedule | snapshot / majority | Schedule, runs |
 | TX-07 | Cancel run | snapshot / majority | Run status, bookings, refunds, outbox |
 | TX-08 | Payment conflict | snapshot / majority | Booking `PAYMENT_CONFLICT`, reconciliation case, refund obligation, outbox |
+| TX-09 | Change a user role | snapshot / majority | `systemGuards` write lock, administrator count, `user.role` update |
 
 **Global rules**
 
