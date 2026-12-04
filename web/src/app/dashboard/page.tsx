@@ -5,6 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { AdminDashboardOverview } from "@/components/admin/admin-dashboard-overview";
 import { DashboardFallback } from "@/components/dashboard/dashboard-fallback";
 import { getRoleLabel } from "@/components/dashboard/dashboard-role";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
@@ -50,9 +51,6 @@ async function DashboardContent() {
   }
 
   const { user } = session;
-  const firstName = user.name.trim().split(/\s+/)[0] || "traveller";
-  const roleLabel = getRoleLabel(user.role);
-  const memberSinceLabel = formatMemberSince(user.createdAt);
 
   const dashboardUser = {
     name: user.name,
@@ -60,6 +58,22 @@ async function DashboardContent() {
     image: user.image,
     role: user.role,
   };
+
+  if (user.role === "ADMIN") {
+    return (
+      <DashboardShell user={dashboardUser} title="Admin dashboard">
+        <AdminDashboardOverview
+          name={user.name}
+          email={user.email}
+          image={user.image}
+        />
+      </DashboardShell>
+    );
+  }
+
+  const firstName = user.name.trim().split(/\s+/)[0] || "traveller";
+  const roleLabel = getRoleLabel(user.role);
+  const memberSinceLabel = formatMemberSince(user.createdAt);
 
   return (
     <DashboardShell user={dashboardUser} title="Dashboard Overview">

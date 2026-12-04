@@ -1,7 +1,8 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { nextCookies } from "better-auth/next-js";
-import { MongoClient } from "mongodb";
+
+import { getDb } from "@/lib/mongodb";
 
 function requireEnv(name: string) {
   const value = process.env[name];
@@ -13,26 +14,14 @@ function requireEnv(name: string) {
   return value;
 }
 
-const mongoUri = requireEnv("MONGODB_URI");
-const databaseName = requireEnv("MONGODB_DB_NAME");
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
-
-const globalForMongo = globalThis as typeof globalThis & {
-  mongoClient?: MongoClient;
-};
-
-const mongoClient = globalForMongo.mongoClient ?? new MongoClient(mongoUri);
-
-if (process.env.NODE_ENV !== "production") {
-  globalForMongo.mongoClient = mongoClient;
-}
 
 export const auth = betterAuth({
   appName: "Railway Express",
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   secret: requireEnv("BETTER_AUTH_SECRET"),
-  database: mongodbAdapter(mongoClient.db(databaseName)),
+  database: mongodbAdapter(getDb()),
   session: {
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,
