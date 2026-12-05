@@ -87,7 +87,7 @@ const adminNavGroups: DashboardNavGroup[] = [
     label: "Administration",
     items: [
       { label: "Overview", icon: LayoutDashboard },
-      { label: "Train approvals", icon: ClipboardCheck },
+      { label: "Train approvals", href: "/admin/trains", icon: ClipboardCheck },
       { label: "Stations", icon: MapPin },
       { label: "Users", href: "/admin/users", icon: Users },
       { label: "Bookings", icon: Ticket },
@@ -97,7 +97,7 @@ const adminNavGroups: DashboardNavGroup[] = [
     label: "Operations",
     items: [
       { label: "Dashboard", icon: Gauge },
-      { label: "My trains", icon: TrainFront },
+      { label: "My trains", href: "/trains", icon: TrainFront },
       { label: "My trips", icon: Route },
     ],
   },
@@ -110,7 +110,32 @@ const adminNavGroups: DashboardNavGroup[] = [
   },
   {
     label: "Additional",
-    items: [{ label: "Search trains", icon: Search }],
+    items: [{ label: "Search trains", href: "/search", icon: Search }],
+  },
+];
+
+const operatorNavGroups: DashboardNavGroup[] = [
+  {
+    label: "Main menu",
+    items: [
+      { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+      {
+        label: "Profile Settings",
+        href: "/dashboard/profile",
+        icon: UserRound,
+      },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [{ label: "My trains", href: "/trains", icon: TrainFront }],
+  },
+  {
+    label: "Explore",
+    items: [
+      { label: "Search trains", href: "/search", icon: Search },
+      { label: "Home", href: "/", icon: Home },
+    ],
   },
 ];
 
@@ -128,9 +153,14 @@ export function DashboardSidebar({ user }: { user: DashboardUser }) {
   const [isSignOutOpen, setIsSignOutOpen] = useState(false);
 
   const isAdmin = user.role === "ADMIN";
+  const isOperator = user.role === "OPERATOR";
   const portalLabel = getRolePortalLabel(user.role);
   const roleBadgeLabel = getRoleBadgeLabel(user.role);
-  const navGroups = isAdmin ? adminNavGroups : travellerNavGroups;
+  const navGroups = isAdmin
+    ? adminNavGroups
+    : isOperator
+      ? operatorNavGroups
+      : travellerNavGroups;
 
   function closeMobile() {
     if (isMobile) {

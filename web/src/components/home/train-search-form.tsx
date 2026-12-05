@@ -17,38 +17,10 @@ import { type FormEvent, type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { getLocalDateString } from "@/lib/date";
+import { stations } from "@/lib/stations";
 import { cn } from "@/lib/utils";
 
 const MAX_PASSENGERS = 6;
-
-const stations = [
-  "Dhaka",
-  "Biman Bandar",
-  "Narayanganj",
-  "Chattogram",
-  "Cox's Bazar",
-  "Cumilla",
-  "Feni",
-  "Akhaura",
-  "Brahmanbaria",
-  "Sylhet",
-  "Sreemangal",
-  "Mymensingh",
-  "Jamalpur",
-  "Tangail",
-  "Sirajganj",
-  "Rajshahi",
-  "Natore",
-  "Ishwardi",
-  "Bogura",
-  "Santahar",
-  "Khulna",
-  "Jashore",
-  "Rangpur",
-  "Lalmonirhat",
-  "Dinajpur",
-  "Panchagarh",
-] as const;
 
 const popularRoutes = [
   { from: "Dhaka", to: "Chattogram" },
