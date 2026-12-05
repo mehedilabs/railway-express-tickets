@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { getLocalDateString } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 const MAX_PASSENGERS = 6;
@@ -56,17 +57,6 @@ const popularRoutes = [
   { from: "Dhaka", to: "Khulna" },
   { from: "Dhaka", to: "Rangpur" },
 ] as const;
-
-// Called only from user event handlers, never during rendering.
-function getLocalDateString(): string {
-  const now = new Date();
-
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
 
 const fieldShellClassName =
   "flex h-[3.5rem] min-w-0 items-center gap-3 rounded-xl border border-input bg-background px-3.5 transition focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40";
