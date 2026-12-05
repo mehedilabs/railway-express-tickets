@@ -69,7 +69,7 @@ export async function authenticate(
   next();
 }
 
-export function requireRole(requiredRole: UserRole) {
+export function requireRole(...requiredRoles: UserRole[]) {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!req.auth) {
       sendProblem(res, 401, 'UNAUTHENTICATED', 'Sign in to continue.');
@@ -94,7 +94,12 @@ export function requireRole(requiredRole: UserRole) {
 
       const currentRole = normalizeUserRole(user.role);
 
-      if (currentRole !== requiredRole) {
+      // Keep the request's auth context in sync with the database so
+      // downstream ownership checks use the authoritative role, not the
+      // possibly stale role carried by the JWT.
+      req.auth.role = currentRole;
+
+      if (!requiredRoles.includes(currentRole)) {
         sendProblem(
           res,
           403,
