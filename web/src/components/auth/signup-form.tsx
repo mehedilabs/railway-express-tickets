@@ -28,6 +28,7 @@ import {
   validateNewPassword,
   validatePasswordConfirmation,
 } from "@/lib/auth-validation";
+import { withRedirect } from "@/lib/redirect";
 
 type SignupValues = {
   name: string;
@@ -98,7 +99,7 @@ function validateSignup(values: SignupValues): SignupErrors {
   return errors;
 }
 
-export function SignupForm() {
+export function SignupForm({ redirect }: { redirect?: string | null }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<SignupValues>(initialValues);
@@ -108,6 +109,9 @@ export function SignupForm() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const isBusy = isSubmitting || isGoogleLoading;
+
+  // Where to go after a successful sign-up (defaults to the dashboard).
+  const nextPath = redirect ?? "/dashboard";
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
@@ -142,7 +146,7 @@ export function SignupForm() {
     try {
       const { error } = await authClient.signIn.social({
         provider: "google",
-        callbackURL: "/dashboard",
+        callbackURL: nextPath,
       });
 
       if (error) {
@@ -256,7 +260,7 @@ export function SignupForm() {
       return;
     }
 
-    router.push("/dashboard");
+    router.push(nextPath);
     router.refresh();
   }
 
@@ -476,7 +480,7 @@ export function SignupForm() {
       <p className="mt-6 text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link
-          href="/login"
+          href={withRedirect("/login", redirect ?? null)}
           className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
         >
           Sign in

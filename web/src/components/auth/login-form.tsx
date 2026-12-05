@@ -17,6 +17,7 @@ import {
   validateEmail,
   validatePasswordPresence,
 } from "@/lib/auth-validation";
+import { withRedirect } from "@/lib/redirect";
 
 type LoginValues = {
   email: string;
@@ -49,7 +50,7 @@ function validateLogin(values: LoginValues): LoginErrors {
   return errors;
 }
 
-export function LoginForm() {
+export function LoginForm({ redirect }: { redirect?: string | null }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<LoginValues>(initialValues);
@@ -58,6 +59,9 @@ export function LoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const isBusy = isSubmitting || isGoogleLoading;
+
+  // Where to go after a successful sign-in (defaults to the dashboard).
+  const nextPath = redirect ?? "/dashboard";
 
   function updateField(field: keyof LoginValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -75,7 +79,7 @@ export function LoginForm() {
     try {
       const { error } = await authClient.signIn.social({
         provider: "google",
-        callbackURL: "/dashboard",
+        callbackURL: nextPath,
       });
 
       if (error) {
@@ -131,7 +135,7 @@ export function LoginForm() {
       return;
     }
 
-    router.push("/dashboard");
+    router.push(nextPath);
     router.refresh();
   }
 
@@ -225,7 +229,7 @@ export function LoginForm() {
       <p className="mt-6 text-center text-sm text-muted-foreground">
         New to Railway Express?{" "}
         <Link
-          href="/signup"
+          href={withRedirect("/signup", redirect ?? null)}
           className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
         >
           Create an account
