@@ -1,17 +1,6 @@
 "use client";
 
-import {
-  AlertTriangle,
-  Loader2,
-  Search,
-  ShieldCheck,
-  TrainFront,
-  UserCog,
-  UserRound,
-  Users,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { AlertTriangle, Loader2, Search, UserCog, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -55,6 +44,15 @@ type AdminUsersClientProps = {
   currentUserId: string;
 };
 
+const LOAD_ERROR = "We couldn't load users right now. Please try again.";
+const UPDATE_ERROR = "We couldn't update that user's role. Please try again.";
+
+const ROLE_EDGE: Record<UserRole, string> = {
+  ADMIN: "border-l-primary",
+  OPERATOR: "border-l-amber-500",
+  PASSENGER: "border-l-border",
+};
+
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
@@ -63,20 +61,14 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
 });
 
 function formatJoined(value: string | null) {
-  if (!value) {
-    return "Unknown";
-  }
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime()) ? "Unknown" : dateFormatter.format(date);
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime())
+    ? dateFormatter.format(date)
+    : "Unknown";
 }
 
 function isAdminUser(value: unknown): value is AdminUser {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
+  if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
 
   return (
@@ -94,115 +86,9 @@ function readErrorMessage(value: unknown, fallback: string) {
     const record = value as { detail?: unknown; error?: unknown };
     const message =
       typeof record.detail === "string" ? record.detail : record.error;
-
-    if (typeof message === "string" && message.trim()) {
-      return message;
-    }
+    if (typeof message === "string" && message.trim()) return message;
   }
-
   return fallback;
-}
-
-function RoleBadge({ role }: { role: UserRole }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase",
-        role === "ADMIN" && "border-primary/25 bg-primary/10 text-primary",
-        role === "OPERATOR" &&
-          "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400",
-        role === "PASSENGER" && "border-border bg-muted text-muted-foreground",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-1.5 rounded-full",
-          role === "ADMIN" && "bg-primary",
-          role === "OPERATOR" && "bg-amber-500",
-          role === "PASSENGER" && "bg-muted-foreground/60",
-        )}
-      />
-      {getUserRoleLabel(role)}
-    </span>
-  );
-}
-
-function YouBadge() {
-  return (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-gradient-to-r from-primary to-brand-strong px-2 py-0.5 text-[10px] font-bold tracking-wider text-primary-foreground uppercase shadow-xs">
-      You
-    </span>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  loading,
-}: {
-  label: string;
-  value: number;
-  icon: LucideIcon;
-  loading: boolean;
-}) {
-  return (
-    <div className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-md">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary transition-all group-hover:bg-primary group-hover:text-primary-foreground group-hover:shadow-md group-hover:shadow-primary/30">
-        <Icon className="size-5" aria-hidden="true" />
-      </span>
-      <div className="min-w-0">
-        <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-          {label}
-        </p>
-        {loading ? (
-          <Skeleton className="mt-1 h-6 w-10" />
-        ) : (
-          <p className="font-heading text-2xl leading-none font-extrabold tracking-tight text-foreground">
-            {value}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function RoleSelect({
-  user,
-  disabled,
-  onSelect,
-}: {
-  user: AdminUser;
-  disabled: boolean;
-  onSelect: (role: UserRole) => void;
-}) {
-  return (
-    <Select
-      value={user.role}
-      disabled={disabled}
-      onValueChange={(value) => {
-        if (isUserRole(value)) {
-          onSelect(value);
-        }
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={`Change role for ${user.name}`}
-        className="h-9 w-full rounded-xl border-border/70 bg-card px-3 text-sm font-medium shadow-xs transition-colors hover:border-primary/30 hover:bg-primary/5 lg:w-40"
-      >
-        <SelectValue>{getUserRoleLabel(user.role)}</SelectValue>
-      </SelectTrigger>
-      <SelectContent align="end">
-        {USER_ROLE_OPTIONS.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
 
 export function AdminUsersClient({
@@ -245,45 +131,25 @@ export function AdminUsersClient({
         );
         const payload: unknown = await response.json().catch(() => null);
 
-        if (!response.ok) {
-          throw new Error(
-            readErrorMessage(
-              payload,
-              "We couldn't load users right now. Please try again.",
-            ),
-          );
-        }
+        if (!response.ok)
+          throw new Error(readErrorMessage(payload, LOAD_ERROR));
 
+        const list = payload as { users?: unknown; truncated?: unknown } | null;
         if (
-          !payload ||
-          typeof payload !== "object" ||
-          !Array.isArray((payload as { users?: unknown }).users) ||
-          typeof (payload as { truncated?: unknown }).truncated !== "boolean"
+          !list ||
+          !Array.isArray(list.users) ||
+          typeof list.truncated !== "boolean"
         ) {
-          throw new Error(
-            "We couldn't load users right now. Please try again.",
-          );
+          throw new Error(LOAD_ERROR);
         }
 
-        const list = payload as { users: unknown[]; truncated: boolean };
-        const validUsers = list.users.filter(isAdminUser);
-
-        setUsers(validUsers);
+        setUsers(list.users.filter(isAdminUser));
         setTruncated(list.truncated);
       } catch (error) {
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : "We couldn't load users right now. Please try again.",
-        );
+        if (controller.signal.aborted) return;
+        setLoadError(error instanceof Error ? error.message : LOAD_ERROR);
       } finally {
-        if (!controller.signal.aborted) {
-          setIsSearching(false);
-        }
+        if (!controller.signal.aborted) setIsSearching(false);
       }
     }, 300);
 
@@ -293,10 +159,14 @@ export function AdminUsersClient({
     };
   }, [query, reloadKey]);
 
+  function closeDialog() {
+    setSelectedUser(null);
+    setNextRole(null);
+    setUpdateError(null);
+  }
+
   function requestRoleChange(user: AdminUser, role: UserRole) {
-    if (role === user.role) {
-      return;
-    }
+    if (role === user.role) return;
 
     if (user.id === currentUserId) {
       toast.add({
@@ -312,74 +182,55 @@ export function AdminUsersClient({
     setUpdateError(null);
   }
 
-  async function confirmRoleChange() {
-    if (!selectedUser || !nextRole || isUpdating) {
-      return;
-    }
+  function showUpdateError(message: string) {
+    setUpdateError(message);
+    toast.add({
+      title: "Role not updated",
+      description: message,
+      type: "error",
+    });
+  }
 
-    const target = selectedUser;
-    const role = nextRole;
+  async function confirmRoleChange() {
+    if (!selectedUser || !nextRole || isUpdating) return;
 
     setIsUpdating(true);
     setUpdateError(null);
 
     try {
-      const response = await adminApiFetch(`/api/v1/admin/users/${target.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
+      const response = await adminApiFetch(
+        `/api/v1/admin/users/${selectedUser.id}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ role: nextRole }),
         },
-        body: JSON.stringify({ role }),
-      });
+      );
       const payload: unknown = await response.json().catch(() => null);
 
       if (!response.ok) {
-        const message = readErrorMessage(
-          payload,
-          "We couldn't update that user's role. Please try again.",
-        );
-        setUpdateError(message);
-        toast.add({
-          title: "Role not updated",
-          description: message,
-          type: "error",
-        });
+        showUpdateError(readErrorMessage(payload, UPDATE_ERROR));
         return;
       }
 
-      const updatedUser =
-        payload && typeof payload === "object"
-          ? (payload as { user?: unknown }).user
-          : undefined;
-
-      if (!isAdminUser(updatedUser)) {
-        throw new Error("Invalid response");
-      }
+      const updated = (payload as { user?: unknown } | null)?.user;
+      if (!isAdminUser(updated)) throw new Error("Invalid response");
 
       setUsers((current) =>
-        current.map((user) =>
-          user.id === updatedUser.id ? updatedUser : user,
-        ),
+        current.map((u) => (u.id === updated.id ? updated : u)),
       );
-      setSelectedUser(null);
-      setNextRole(null);
+      closeDialog();
       toast.add({
         title: "Role updated",
-        description: `${updatedUser.name} is now ${getUserRoleLabel(
-          updatedUser.role,
-        )}.`,
+        description: `${updated.name} is now ${getUserRoleLabel(updated.role)}.`,
         type: "success",
       });
       router.refresh();
     } catch {
-      const message = "We couldn't update that user's role. Please try again.";
-      setUpdateError(message);
-      toast.add({
-        title: "Role not updated",
-        description: message,
-        type: "error",
-      });
+      showUpdateError(UPDATE_ERROR);
     } finally {
       setIsUpdating(false);
     }
@@ -387,179 +238,149 @@ export function AdminUsersClient({
 
   const hasQuery = query.trim().length > 0;
   const showSkeleton = isSearching && users.length === 0;
-
-  const adminCount = users.filter((user) => user.role === "ADMIN").length;
-  const operatorCount = users.filter((user) => user.role === "OPERATOR").length;
-  const passengerCount = users.filter(
-    (user) => user.role === "PASSENGER",
-  ).length;
+  const countOf = (role: UserRole) =>
+    users.filter((u) => u.role === role).length;
+  const roles = [
+    {
+      label: "Admins",
+      count: countOf("ADMIN"),
+      color: "bg-primary-foreground",
+    },
+    { label: "Operators", count: countOf("OPERATOR"), color: "bg-amber-300" },
+    {
+      label: "Passengers",
+      count: countOf("PASSENGER"),
+      color: "bg-primary-foreground/40",
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-6">
-      {/* ───────── Hero ───────── */}
-      <section
-        aria-labelledby="admin-users-heading"
-        className="relative overflow-hidden rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/12 via-card to-brand-strong/10 p-6 shadow-sm sm:p-8"
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-16 -right-16 size-64 rounded-full bg-primary/15 blur-3xl"
-        />
-        <Users
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-4 -bottom-6 size-44 -rotate-6 text-primary/[0.07] sm:size-56"
-        />
-
-        <div className="relative">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-card/80 px-3.5 py-1.5 text-xs font-semibold text-primary shadow-xs backdrop-blur">
-            <Users className="size-3.5" aria-hidden="true" />
-            Administration
-          </span>
-
-          <h1
-            id="admin-users-heading"
-            className="mt-4 font-heading text-3xl leading-tight font-extrabold tracking-tight text-foreground sm:text-4xl"
-          >
-            User{" "}
-            <span className="bg-gradient-to-r from-primary to-brand-strong bg-clip-text text-transparent">
-              management
-            </span>
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground sm:text-base">
-            Review every registered Railway Express account and manage who can
-            operate as a passenger, operator, or administrator.
-          </p>
-        </div>
-      </section>
-
-      {/* ───────── Stats ───────── */}
-      {loadError ? null : (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard
-            label={hasQuery ? "Matched" : "Total users"}
-            value={users.length}
-            icon={Users}
-            loading={showSkeleton}
-          />
-          <StatCard
-            label="Admins"
-            value={adminCount}
-            icon={ShieldCheck}
-            loading={showSkeleton}
-          />
-          <StatCard
-            label="Operators"
-            value={operatorCount}
-            icon={TrainFront}
-            loading={showSkeleton}
-          />
-          <StatCard
-            label="Passengers"
-            value={passengerCount}
-            icon={UserRound}
-            loading={showSkeleton}
-          />
-        </div>
-      )}
-
-      {/* ───────── Directory ───────── */}
-      <section
-        aria-labelledby="user-directory-heading"
-        className="rounded-3xl border border-border/70 bg-card p-4 shadow-sm sm:p-6"
-      >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2
-              id="user-directory-heading"
-              className="font-heading text-lg font-bold text-foreground"
-            >
-              User directory
-            </h2>
-            <p
-              className="mt-1 flex items-center gap-2 text-sm text-muted-foreground"
-              aria-live="polite"
-            >
-              {isSearching ? (
-                <>
-                  <Loader2
-                    className="size-3.5 animate-spin text-primary"
-                    aria-hidden="true"
-                  />
-                  Searching…
-                </>
-              ) : (
-                <>
-                  {users.length} {users.length === 1 ? "user" : "users"}
-                  {hasQuery ? " matched" : " registered"}
-                </>
-              )}
+      {/* Ticket header */}
+      <section className="overflow-hidden rounded-3xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
+        <div className="flex flex-col md:flex-row">
+          <div className="relative flex-1 p-6 sm:p-8">
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">
+              User management
+            </h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 opacity-85">
+              Review Railway Express accounts and manage who travels as a
+              passenger, works as an operator, or runs the system as an admin.
             </p>
           </div>
 
-          <div className="w-full sm:max-w-sm">
-            <label htmlFor="admin-user-search" className="sr-only">
-              Search users by name or email
-            </label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                id="admin-user-search"
-                type="text"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by name or email"
-                autoComplete="off"
-                className="h-11 rounded-xl border-border/70 bg-muted/40 pr-10 pl-10 text-sm transition-colors focus-visible:bg-card"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Clear search"
-                  className="absolute top-1/2 right-2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </button>
-              ) : null}
+          {loadError ? null : (
+            <div className="relative flex flex-col justify-center border-t-2 border-dashed border-primary-foreground/30 px-8 py-6 md:w-56 md:border-t-0 md:border-l-2">
+              <p className="font-heading text-5xl font-extrabold tabular-nums">
+                {showSkeleton ? "…" : users.length}
+              </p>
+              <p className="mt-1 text-sm opacity-85">
+                {hasQuery ? "matched users" : "total users"}
+              </p>
             </div>
+          )}
+        </div>
+
+        {loadError ? null : (
+          <div className="border-t border-primary-foreground/15 bg-black/10 px-6 py-4 sm:px-8">
+            <div aria-hidden="true" className="flex h-2.5 gap-1">
+              {roles.map((role) =>
+                role.count > 0 ? (
+                  <span
+                    key={role.label}
+                    className={cn("min-w-3 rounded-sm", role.color)}
+                    style={{ flexGrow: role.count, flexBasis: 0 }}
+                  />
+                ) : null,
+              )}
+            </div>
+            <ul className="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+              {roles.map((role) => (
+                <li key={role.label} className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={cn("size-2.5 rounded-sm", role.color)}
+                  />
+                  {role.label}
+                  <strong className="tabular-nums">
+                    {showSkeleton ? "…" : role.count}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {/* Directory */}
+      <section aria-labelledby="user-directory-heading">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2
+              id="user-directory-heading"
+              className="font-heading text-xl font-bold"
+            >
+              User directory
+            </h2>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {isSearching
+                ? "Searching…"
+                : `${users.length} ${users.length === 1 ? "user" : "users"} ${hasQuery ? "matched" : "registered"}`}
+            </p>
+          </div>
+
+          <div className="relative w-full sm:max-w-sm">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label="Search users by name or email"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search by name or email"
+              autoComplete="off"
+              className="h-11 rounded-full bg-card pr-11 pl-11 text-sm"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/70"
+              >
+                <X className="size-4" />
+              </button>
+            ) : null}
           </div>
         </div>
 
         {truncated ? (
-          <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <p className="mt-3 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
             Showing the first 200 users. Refine your search to narrow the list.
           </p>
         ) : null}
 
-        <div className="mt-5">
+        <div className="mt-4">
           {loadError ? (
             <div
               role="alert"
               className="flex flex-col items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center"
             >
-              <span className="flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive ring-8 ring-destructive/5">
-                <AlertTriangle className="size-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-foreground">
-                  Users could not be loaded
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {loadError}
-                </p>
-              </div>
+              <AlertTriangle
+                aria-hidden="true"
+                className="size-6 text-destructive"
+              />
+              <p className="text-sm font-semibold">Users could not be loaded</p>
+              <p className="text-sm text-muted-foreground">{loadError}</p>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setReloadKey((value) => value + 1)}
+                onClick={() => setReloadKey((v) => v + 1)}
                 disabled={isSearching}
-                className="rounded-xl"
               >
                 {isSearching ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <Loader2 className="size-4 animate-spin" />
                 ) : null}
                 Try again
               </Button>
@@ -567,189 +388,101 @@ export function AdminUsersClient({
           ) : showSkeleton ? (
             <div className="space-y-3" aria-busy="true">
               {[0, 1, 2].map((item) => (
-                <div
-                  key={item}
-                  className="flex items-center gap-3 rounded-2xl border border-border/70 p-4"
-                >
-                  <Skeleton className="size-10 rounded-full" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-3 w-40 max-w-full" />
-                    <Skeleton className="h-3 w-56 max-w-full" />
-                  </div>
-                  <Skeleton className="h-9 w-28" />
-                </div>
+                <Skeleton key={item} className="h-20 w-full rounded-2xl" />
               ))}
             </div>
           ) : users.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-primary/25 bg-primary/[0.03] p-10 text-center">
-              <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary ring-8 ring-primary/5">
-                <Users className="size-6" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="font-heading text-base font-bold text-foreground">
-                  {hasQuery ? "No matching users" : "No users yet"}
-                </p>
-                <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                  {hasQuery
-                    ? `No accounts match “${query.trim()}”. Try a different name or email address.`
-                    : "Registered accounts will appear here once people sign up."}
-                </p>
-              </div>
+            <div className="rounded-2xl border border-dashed p-10 text-center">
+              <p className="font-heading font-bold">
+                {hasQuery ? "No matching users" : "No users yet"}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {hasQuery
+                  ? `No accounts match “${query.trim()}”. Try a different name or email address.`
+                  : "Registered accounts will appear here once people sign up."}
+              </p>
             </div>
           ) : (
-            <>
-              {/* Desktop table */}
-              <div className="hidden overflow-hidden rounded-2xl border border-border/70 lg:block">
-                <table className="w-full">
-                  <caption className="sr-only">
-                    Registered Railway Express users
-                  </caption>
-                  <thead className="bg-gradient-to-r from-primary/[0.07] via-muted/60 to-muted/60 text-left text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                    <tr>
-                      <th scope="col" className="px-5 py-3.5">
-                        User
-                      </th>
-                      <th scope="col" className="px-4 py-3.5">
-                        Role
-                      </th>
-                      <th scope="col" className="px-4 py-3.5">
-                        Joined
-                      </th>
-                      <th scope="col" className="px-5 py-3.5 text-right">
-                        Manage role
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {users.map((user) => {
-                      const isSelf = user.id === currentUserId;
+            <ul className="space-y-3">
+              {users.map((user) => {
+                const isSelf = user.id === currentUserId;
 
-                      return (
-                        <tr
-                          key={user.id}
-                          className={cn(
-                            "transition-colors hover:bg-primary/[0.04]",
-                            isSelf && "bg-primary/[0.03]",
-                          )}
-                        >
-                          <td className="px-5 py-3.5">
-                            <div className="flex min-w-0 items-center gap-3">
-                              <UserAvatar
-                                name={user.name}
-                                image={user.image}
-                                className="size-10 text-xs ring-2 ring-primary/15 ring-offset-2 ring-offset-card"
-                              />
-                              <div className="min-w-0">
-                                <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                                  <span className="truncate">{user.name}</span>
-                                  {isSelf ? <YouBadge /> : null}
-                                </p>
-                                <p className="truncate text-xs text-muted-foreground">
-                                  {user.email || "No email address"}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <RoleBadge role={user.role} />
-                          </td>
-                          <td className="px-4 py-3.5 text-sm whitespace-nowrap text-muted-foreground">
-                            {formatJoined(user.createdAt)}
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <div
-                              className="flex justify-end"
-                              title={
-                                isSelf
-                                  ? "You can't change your own role."
-                                  : undefined
-                              }
-                            >
-                              <RoleSelect
-                                user={user}
-                                disabled={isSelf || isUpdating}
-                                onSelect={(role) =>
-                                  requestRoleChange(user, role)
-                                }
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                return (
+                  <li
+                    key={user.id}
+                    className={cn(
+                      "flex flex-col gap-3 rounded-2xl border border-l-4 bg-card p-4 transition-shadow hover:shadow-md sm:flex-row sm:items-center",
+                      ROLE_EDGE[user.role],
+                      isSelf && "bg-primary/5",
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <UserAvatar
+                        name={user.name}
+                        image={user.image}
+                        className="size-11 text-xs"
+                      />
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 text-sm font-semibold">
+                          <span className="truncate">{user.name}</span>
+                          {isSelf ? (
+                            <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] text-primary-foreground">
+                              You
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {user.email || "No email address"}
+                        </p>
+                      </div>
+                    </div>
 
-              {/* Mobile cards */}
-              <div className="grid grid-cols-1 gap-3 lg:hidden">
-                {users.map((user) => {
-                  const isSelf = user.id === currentUserId;
+                    <p className="text-xs text-muted-foreground sm:w-36">
+                      Joined {formatJoined(user.createdAt)}
+                    </p>
 
-                  return (
-                    <article
-                      key={user.id}
-                      className={cn(
-                        "rounded-2xl border border-border/70 p-4 transition-colors hover:border-primary/25",
-                        isSelf && "border-primary/25 bg-primary/[0.03]",
-                      )}
+                    <div
+                      title={
+                        isSelf ? "You can't change your own role." : undefined
+                      }
                     >
-                      <div className="flex items-start gap-3">
-                        <UserAvatar
-                          name={user.name}
-                          image={user.image}
-                          className="size-11 text-xs ring-2 ring-primary/15 ring-offset-2 ring-offset-card"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                            <span className="truncate">{user.name}</span>
-                            {isSelf ? <YouBadge /> : null}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {user.email || "No email address"}
-                          </p>
-                          <div className="mt-2">
-                            <RoleBadge role={user.role} />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 flex flex-col gap-2 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                        <span className="text-xs text-muted-foreground">
-                          Joined {formatJoined(user.createdAt)}
-                        </span>
-                        <div
-                          title={
-                            isSelf
-                              ? "You can't change your own role."
-                              : undefined
-                          }
+                      <Select
+                        value={user.role}
+                        disabled={isSelf || isUpdating}
+                        onValueChange={(value) => {
+                          if (isUserRole(value)) requestRoleChange(user, value);
+                        }}
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={`Change role for ${user.name}`}
+                          className="h-9 w-full rounded-full px-4 sm:w-40"
                         >
-                          <RoleSelect
-                            user={user}
-                            disabled={isSelf || isUpdating}
-                            onSelect={(role) => requestRoleChange(user, role)}
-                          />
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </>
+                          <SelectValue>
+                            {getUserRoleLabel(user.role)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent align="end">
+                          {USER_ROLE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       </section>
 
-      {/* ───────── Confirm dialog ───────── */}
       <AlertDialog
         open={selectedUser !== null}
         onOpenChange={(open) => {
-          if (!open && !isUpdating) {
-            setSelectedUser(null);
-            setNextRole(null);
-            setUpdateError(null);
-          }
+          if (!open && !isUpdating) closeDialog();
         }}
       >
         <AlertDialogContent>
@@ -759,29 +492,16 @@ export function AdminUsersClient({
             </AlertDialogMedia>
             <AlertDialogTitle>Change this user&apos;s role?</AlertDialogTitle>
             <AlertDialogDescription>
-              {selectedUser && nextRole ? (
-                <>
-                  <span className="font-semibold text-foreground">
-                    {selectedUser.name}
-                  </span>{" "}
-                  will change from{" "}
-                  <span className="font-semibold text-foreground">
-                    {getUserRoleLabel(selectedUser.role)}
-                  </span>{" "}
-                  to{" "}
-                  <span className="font-semibold text-foreground">
-                    {getUserRoleLabel(nextRole)}
-                  </span>
-                  . This updates their access immediately.
-                </>
-              ) : null}
+              {selectedUser && nextRole
+                ? `${selectedUser.name} will change from ${getUserRoleLabel(selectedUser.role)} to ${getUserRoleLabel(nextRole)}. This updates their access immediately.`
+                : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
 
           {updateError ? (
             <p
               role="alert"
-              className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+              className="rounded-xl bg-destructive/5 px-3 py-2 text-sm text-destructive"
             >
               {updateError}
             </p>
@@ -795,8 +515,7 @@ export function AdminUsersClient({
             >
               {isUpdating ? (
                 <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  Updating…
+                  <Loader2 className="size-4 animate-spin" /> Updating…
                 </>
               ) : (
                 "Change role"
